@@ -66,9 +66,10 @@ namespace litecore {
 
         void addDataFile(DataFile* dataFile) {
             unique_lock<mutex> lock(_mutex);
-            mustNotBeCondemned();
-            if ( find(_dataFiles.begin(), _dataFiles.end(), dataFile) == _dataFiles.end() )
+            if ( find(_dataFiles.begin(), _dataFiles.end(), dataFile) == _dataFiles.end() ) {
+                _mustBeAvailable();
                 _dataFiles.push_back(dataFile);
+            }
         }
 
         bool removeDataFile(DataFile* dataFile) {
@@ -92,16 +93,24 @@ namespace litecore {
             return _dataFiles.size();
         }
 
-        // Marks the database file as about to be deleted, preventing any other thread from
-        // opening (or deleting!) it.
-        void condemn(bool condemn) {
+        /// Prevents other DataFiles from being opened on the same physical file;
+        /// `addDataFile()` will throw an error. Used during database deletion and rekeying.
+        /// @param reason  A phrase like "being deleted" or "being rekeyed",
+        ///                or an empty string to cancel unavailability.
+        /// @throws error if the database is already marked unavailable.
+        void setUnavailable(string reason) {
             unique_lock<mutex> lock(_mutex);
-            if ( condemn ) {
-                mustNotBeCondemned();
-                LogVerbose(DBLog, "Preparing to delete DataFile %s", path.c_str());
+            if ( !reason.empty() ) {
+                _mustBeAvailable();
+                LogVerbose(DBLog, "DataFile %s is unavailable: %s", path.c_str(), reason.c_str());
+            } else if ( !_unavailableReason.empty() ) {
+                LogVerbose(DBLog, "DataFile %s is available again", path.c_str());
             }
-            _condemned = condemn;
+            _unavailableReason = std::move(reason);
         }
+
+        /// Cancels `setUnavailable()`.
+        void setAvailable() { setUnavailable(""); }
 
         void setTransaction(ExclusiveTransaction* t) {
             Assert(t);
@@ -140,8 +149,8 @@ namespace litecore {
             sFileMap.erase(path);
         }
 
-        void mustNotBeCondemned() {
-            if ( _condemned ) error::_throw(error::Busy, "Database file is being deleted");
+        void _mustBeAvailable() const {
+            if ( !_unavailableReason.empty() ) error::_throw(error::Busy, "Database is %s", _unavailableReason.c_str());
         }
 
 
@@ -151,8 +160,8 @@ namespace litecore {
         ExclusiveTransaction*                       _transaction{nullptr};  // Currently active Transaction object
         vector<DataFile*>                           _dataFiles;             // Open DataFiles on this File
         unordered_map<string, Retained<RefCounted>> _sharedObjects;
-        bool                                        _condemned{false};  // Prevents db from being opened or deleted
-        mutex                                       _mutex;             // Mutex for non-transaction state
+        string                                      _unavailableReason;  // Prevents db from being opened or deleted
+        mutex                                       _mutex;              // Mutex for non-transaction state
 
         static unordered_map<string, Shared*> sFileMap;
         static mutex                          sFileMapMutex;

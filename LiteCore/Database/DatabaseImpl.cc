@@ -221,80 +221,80 @@ namespace litecore {
     }
 
     void DatabaseImpl::rekey(const C4EncryptionKey* newKey) {
-        _dataFile->_logInfo("Rekeying database...");
+        _dataFile->_logInfo("Begining rekey of database...");
         C4EncryptionKey keyBuf{kC4EncryptionNone, {}};
         if ( !newKey ) newKey = &keyBuf;
 
         mustNotBeInTransaction();
         stopBackgroundTasks();
 
-        // In case an earlier rekey was interrupted after its database rekey succeeded but before
-        // the attachments swap finished, complete that first rather than clobbering it.
-        finishPendingBlobStoreSwap();
+        // Prevent any new DataFile instances from opening on this file:
+        _dataFile->setUnavailable("changing encryption");
+        {
+            DEFER { _dataFile->setAvailable(); };
 
-        // Rekey the attachments into a scratch directory, then publish it as "Attachments_staged"
-        // with a single atomic rename *before* the database rekey. The database rekey is the
-        // commit point: a crash before it leaves the database on the old key, so the next open
-        // finds that the staged blobs don't decrypt with the current key and discards them; a
-        // crash after it leaves the database on the new key, so the staged blobs decrypt and
-        // the next open installs them.
-        // The scratch name matters because copyBlobsTo can itself be interrupted partway: a
-        // partial copy must never carry the staged name. If the new key equals the current one,
-        // a partial copy would decrypt fine and be installed, silently losing blobs; even for a
-        // different key, it would leave a half-written directory on disk.
-        static constexpr const char* kRekeyingDirName = "Attachments_rekeying";
-        filePath().subdirectoryNamed(kRekeyingDirName).delRecursive();
-        auto&    blobStore     = getBlobStore();
-        auto     rekeyingStore = createBlobStore(kRekeyingDirName, *newKey, true);
-        FilePath stagedDir     = filePath().subdirectoryNamed(kStagedBlobDirName);
-        try {
-            blobStore.copyBlobsTo(*rekeyingStore);
+            {
+                // Make sure there are no other open SQLite handles; they won't be able to read afterwards.
+                FilePath dbPath = _dataFile->filePath();
+                int      count  = 0;
+                size_t   nOpen;
+                while ( (nOpen = DataFile::openCountOnPath(dbPath)) > 1 ) {
+                    if ( ++count == 1 )
+                        _dataFile->_logInfo("Waiting for other %zu other database connection(s) to close...",
+                                            nOpen - 1);
+                    else if ( count > 50 ) {
+                        error::_throw(error::Busy, "Database cannot be rekeyed: %zu other connection(s) are still open",
+                                      nOpen - 1);
+                    }
+                    this_thread::sleep_for(100ms);
+                }
+            }
 
-            // Publish the rekeyed attachments (finishPendingBlobStoreSwap above already cleared
-            // any earlier staged directory, so there's nothing to overwrite):
-            rekeyingStore.reset();  // release before renaming its directory out from under it
-            filePath().subdirectoryNamed(kRekeyingDirName).moveTo(stagedDir);
+            // In case an earlier rekey was interrupted after its database rekey succeeded but before
+            // the attachments swap finished, complete that first rather than clobbering it.
+            finishPendingBlobStoreSwap();
+
+            // Rekey the attachments into a scratch directory, then publish it as "Attachments_staged"
+            // with a single atomic rename *before* the database rekey. The database rekey is the
+            // commit point: a crash before it leaves the database on the old key, so the next open
+            // finds that the staged blobs don't decrypt with the current key and discards them; a
+            // crash after it leaves the database on the new key, so the staged blobs decrypt and
+            // the next open installs them.
+            // The scratch name matters because copyBlobsTo can itself be interrupted partway: a
+            // partial copy must never carry the staged name. If the new key equals the current one,
+            // a partial copy would decrypt fine and be installed, silently losing blobs; even for a
+            // different key, it would leave a half-written directory on disk.
+            static constexpr const char* kRekeyingDirName = "Attachments_rekeying";
+            (void)filePath().subdirectoryNamed(kRekeyingDirName).delRecursive();
+            auto&    blobStore     = getBlobStore();
+            auto     rekeyingStore = createBlobStore(kRekeyingDirName, *newKey, true);
+            FilePath stagedDir     = filePath().subdirectoryNamed(kStagedBlobDirName);
+            try {
+                blobStore.copyBlobsTo(*rekeyingStore);
+
+                // Publish the rekeyed attachments (finishPendingBlobStoreSwap above already cleared
+                // any earlier staged directory, so there's nothing to overwrite):
+                rekeyingStore.reset();  // release before renaming its directory out from under it
+                filePath().subdirectoryNamed(kRekeyingDirName).moveTo(stagedDir);
+            } catch ( ... ) {
+                (void)filePath().subdirectoryNamed(kRekeyingDirName).delRecursive();
+                throw;
+            }
 
             // Rekey the database itself:
             dataFile()->rekey((EncryptionAlgorithm)newKey->algorithm,
                               slice(newKey->bytes, kEncryptionKeySize[newKey->algorithm]));
-        } catch ( ... ) {
-            // Remove only the scratch directory. A staged directory that was already published
-            // is kept for now: DataFile::rekey() can throw after the database rekey has committed
-            // (for example while reopening the file), so whether the staged attachments are still
-            // needed depends on the key the database is really on. Once _config reflects that key
-            // (below), finishPendingBlobStoreSwap() installs or discards them. If that fails too,
-            // the next open or rekey settles it.
-            if ( rekeyingStore ) rekeyingStore->deleteStore();
-            filePath().subdirectoryNamed(kRekeyingDirName).delRecursive();
+            _config.encryptionKey = *newKey;
 
-            // DataFile::rekey() updates its options only after the database rekey has committed.
-            // So if they now hold the new key, the database is on it: record that in _config,
-            // which finishPendingBlobStoreSwap() relies on. Otherwise leave _config alone.
-            bool databaseOnNewKey = [newKey](const DataFile::Options& opts) -> bool {
-                if ( opts.encryptionAlgorithm != (EncryptionAlgorithm)newKey->algorithm ) return false;
-                return opts.encryptionAlgorithm == kNoEncryption
-                       || opts.encryptionKey == slice(newKey->bytes, kEncryptionKeySize[newKey->algorithm]);
-            }(dataFile()->options());
-            if ( databaseOnNewKey ) const_cast<C4DatabaseConfig2&>(_config).encryptionKey = *newKey;
+            // After successful rekey, the DataFile needs to be reopened:
+            _dataFile->reopen();
 
-            // Settle the staged store now. If the rekey committed, this installs it, so this
-            // object's BlobStore is on the key the database is on (nothing then writes old-key
-            // blobs that the install would lose); if not, it discards it. A failure here must not
-            // hide the original exception.
-            try {
-                finishPendingBlobStoreSwap();
-            }
-            catchAndWarn() throw;
+            // Finally install the rekeyed BlobStore:
+            finishPendingBlobStoreSwap();
+
+            _dataFile->_logInfo("Finished rekeying database!");
         }
-
-        // The database is now durably on the new key.
-        const_cast<C4DatabaseConfig2&>(_config).encryptionKey = *newKey;
-
-        // Finally install it as the live BlobStore:
-        finishPendingBlobStoreSwap();
         startBackgroundTasks();
-        _dataFile->_logInfo("Finished rekeying database!");
     }
 
     void DatabaseImpl::close() {
