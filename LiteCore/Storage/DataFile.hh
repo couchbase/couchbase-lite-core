@@ -255,14 +255,24 @@ namespace litecore {
         // path: path to db.sqlite3
         static size_t openCountOnPath(const FilePath& path);
 
+        /// Prevents other DataFiles from being opened on the same physical file.
+        /// Used during database deletion and rekeying.
+        /// @param reason  A phrase like "being deleted" or "being rekeyed",
+        ///                or an empty string to cancel unavailability.
+        /// @throws error if the database is already marked unavailable.
+        void setUnavailable(string reason);
+
+        void setAvailable() { setUnavailable(""); }
+
         DataFile(const DataFile&)            = delete;
         DataFile& operator=(const DataFile&) = delete;
 
+        /// Reopens database after it's been closed.
+        /// This is made public only because it needs to be called after `rekey()`. Don't call it for other reasons.
+        virtual void reopen();
+
       protected:
         std::string loggingIdentifier() const override;
-
-        /** Reopens database after it's been closed. */
-        virtual void reopen();
 
         /** Override to close the actual database. (Called by close())*/
         virtual void _close(bool forDelete) = 0;

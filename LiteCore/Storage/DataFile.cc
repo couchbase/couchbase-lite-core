@@ -121,6 +121,8 @@ namespace litecore {
 
     size_t DataFile::openCountOnPath(const FilePath& path) { return Shared::openCountOnPath(path); }
 
+    void DataFile::setUnavailable(string reason) { _shared->setUnavailable(std::move(reason)); }
+
 #pragma mark - DATAFILE:
 
 
@@ -208,7 +210,7 @@ namespace litecore {
     }
 
     bool DataFile::deleteDataFile(DataFile* file, const Options* options, Shared* shared, Factory& factory) {
-        shared->condemn(true);
+        shared->setUnavailable("deleting database");
         try {
             // Fail-fast if there is open db connection owned by the external application.
 #ifdef FAIL_FAST
@@ -258,10 +260,10 @@ namespace litecore {
 
             if ( file ) file->close(true);
             bool result = factory._deleteFile(FilePath(shared->path), options);
-            shared->condemn(false);
+            shared->setAvailable();
             return result;
         } catch ( ... ) {
-            shared->condemn(false);
+            shared->setAvailable();
             throw;
         }
     }
