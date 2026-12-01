@@ -17,6 +17,7 @@
 #include "Logging.hh"
 #include "c4Collection.hh"
 #include "c4ExceptionUtils.hh"
+#include "Defer.hh"
 #include <sstream>
 #include <chrono>
 
@@ -66,24 +67,50 @@ namespace litecore {
 
     string DatabasePool::loggingIdentifier() const { return _dbName; }
 
+    void DatabasePool::checkStatus() const {
+        switch ( _status ) {
+            case Status::online:
+                break;
+            case Status::rekeying:
+                error::_throw(error::Busy, "DatabasePool is being rekeyed");
+            case Status::closed:
+                error::_throw(error::NotOpen, "DatabasePool is closed");
+        }
+    }
+
     void DatabasePool::close() {
         unique_lock lock(_mutex);
-        if ( !_closed ) {
-            logInfo("Closing pool...");
-            _closed = true;
-            _cond.notify_all();  // unblocks borrow() calls so they can throw NotOpen
+        switch ( _status ) {
+            case Status::online:
+                logInfo("Closing pool...");
+                _status = Status::closed;
+                _cond.notify_all();  // unblocks borrow() calls so they can throw NotOpen
+                break;
+            case Status::rekeying:
+                checkStatus();
+                break;
+            case Status::closed:
+                break;
         }
-        _closeUnused(_readOnly);
-        _closeUnused(_readWrite);
 
-        if ( auto remaining = _readOnly.created + _readWrite.created ) {
+        _waitForAllClosed(true, lock);
+        logInfo("...all databases closed!");
+    }
+
+    void DatabasePool::_waitForAllClosed(bool writeableToo, unique_lock<mutex>& lock) {
+        _closeUnused(_readOnly);
+        if ( writeableToo ) _closeUnused(_readWrite);
+
+        writeableToo = !!writeableToo;  // ensure it's 0 or 1
+        auto nOpen   = [&]() { return _readOnly.created + _readWrite.created * writeableToo; };
+
+        if ( auto remaining = nOpen(); remaining > 0 ) {
             logInfo("Waiting for %u borrowed dbs to be returned...", remaining);
             auto timeout = std::chrono::system_clock::now() + kTimeout;
-            bool ok      = _cond.wait_until(lock, timeout, [&] { return _readOnly.created + _readWrite.created == 0; });
-            if ( !ok ) error::_throw(error::Busy, "Timed out closing DatabasePool");
-            Assert(_readOnly.created + _readWrite.created == 0);
+            bool ok      = _cond.wait_until(lock, timeout, [&] { return nOpen() == 0; });
+            if ( !ok ) error::_throw(error::Busy, "Timed out waiting for database connections to finish");
+            Assert(nOpen() == 0);
         }
-        logInfo("...all databases closed!");
     }
 
     FilePath DatabasePool::databasePath() const { return FilePath{_dbDir, _dbName + kC4DatabaseFilenameExtension}; }
@@ -96,7 +123,7 @@ namespace litecore {
     void DatabasePool::setCapacity(unsigned newCapacity) {
         Assert(newCapacity <= kMaxCapacity);
         unique_lock lock(_mutex);
-        if ( _closed ) error::_throw(error::NotOpen, "DatabasePool is closed");
+        checkStatus();
         Assert(newCapacity >= 1 + _readWrite.capacity, "capacity too small");
         _readOnly.capacity = newCapacity - _readWrite.capacity;
         Assert(_readOnly.capacity >= 1);
@@ -178,62 +205,88 @@ namespace litecore {
         catchAndWarn();
     }
 
+    void DatabasePool::rekey(C4EncryptionKey* key) {
+        BorrowedDatabase db = borrowWriteable();
+        logInfo("rekeying %s", nameOf(db).c_str());
+        unique_lock lock(_mutex);
+        checkStatus();
+        _status = Status::rekeying;
+        DEFER { _cond.notify_all(); };  // Wake up waiting 'borrow' calls
+
+        try {
+            _waitForAllClosed(false, lock);
+        } catch ( ... ) {
+            _status = Status::online;
+            throw;
+        }
+        try {
+            db->rekey(key);
+        } catch ( ... ) {
+            // On rekey failure, the C4Database cannot be used.
+            _status = Status::closed;
+            throw;
+        }
+        _dbConfig.encryptionKey = key ? *key : C4EncryptionKey{};
+        _status                 = Status::online;
+    }
+
     BorrowedDatabase DatabasePool::borrow(Cache& cache, bool or_wait) {
         auto tid = std::this_thread::get_id();
 
         unique_lock lock(_mutex);
         while ( true ) {
-            if ( _closed ) error::_throw(error::NotOpen, "DatabasePool is closed");
+            if ( _status == Status::online ) {
+                auto borrow = [&](Cache::Entry& entry) -> BorrowedDatabase {
+                    DebugAssert(entry.db);
+                    DebugAssert(entry.borrower == tid);
+                    ++entry.borrowCount;
+                    return BorrowedDatabase(entry.db, this);
+                };
 
-            auto borrow = [&](Cache::Entry& entry) -> BorrowedDatabase {
-                DebugAssert(entry.db);
-                DebugAssert(entry.borrower == tid);
-                ++entry.borrowCount;
-                return BorrowedDatabase(entry.db, this);
-            };
-
-            if ( !cache.writeable() && cache.borrowedCount() > 0 ) {
-                // A thread can borrow the same read-only database multiple times:
-                for ( auto& entry : cache.entries ) {
-                    if ( entry.borrower == tid ) {
-                        DebugAssert(entry.borrowCount > 0);
-                        return borrow(entry);
+                if ( !cache.writeable() && cache.borrowedCount() > 0 ) {
+                    // A thread can borrow the same read-only database multiple times:
+                    for ( auto& entry : cache.entries ) {
+                        if ( entry.borrower == tid ) {
+                            DebugAssert(entry.borrowCount > 0);
+                            return borrow(entry);
+                        }
                     }
                 }
-            }
-            if ( cache.available > 0 ) {
-                // Look for an available database:
-                for ( auto& entry : cache.entries ) {
-                    if ( entry.db && entry.borrowCount == 0 ) {
-                        DebugAssert(entry.borrower == thread::id{});
-                        entry.borrower = tid;
-                        --cache.available;
-                        return borrow(entry);
+                if ( cache.available > 0 ) {
+                    // Look for an available database:
+                    for ( auto& entry : cache.entries ) {
+                        if ( entry.db && entry.borrowCount == 0 ) {
+                            DebugAssert(entry.borrower == thread::id{});
+                            entry.borrower = tid;
+                            --cache.available;
+                            return borrow(entry);
+                        }
                     }
                 }
-            }
-            if ( cache.borrowedCount() < cache.capacity ) {
-                // Open a new C4Database if cache is not yet at capacity:
-                for ( auto& entry : cache.entries ) {
-                    if ( entry.db == nullptr ) {
-                        DebugAssert(entry.borrowCount == 0);
-                        entry.db = newDB(cache);
-                        ++cache.created;
-                        entry.borrower = tid;
-                        return borrow(entry);
+                if ( cache.borrowedCount() < cache.capacity ) {
+                    // Open a new C4Database if cache is not yet at capacity:
+                    for ( auto& entry : cache.entries ) {
+                        if ( entry.db == nullptr ) {
+                            DebugAssert(entry.borrowCount == 0);
+                            entry.db = newDB(cache);
+                            ++cache.created;
+                            entry.borrower = tid;
+                            return borrow(entry);
+                        }
                     }
                 }
+
+                // Couldn't borrow a database:
+                if ( cache.capacity == 0 ) {
+                    Assert(cache.writeable());
+                    error::_throw(error::NotWriteable, "Database is read-only");
+                }
+            } else if ( _status == Status::closed ) {
+                checkStatus();  // throw if closed, but not while rekeying
             }
 
-            // Couldn't borrow a database:
-            if ( cache.capacity == 0 ) {
-                Assert(cache.writeable());
-                error::_throw(error::NotWriteable, "Database is read-only");
-            }
-
+            // Nothing available, so wait and retry, or else give up:
             if ( !or_wait ) return BorrowedDatabase(nullptr, this);
-
-            // Nothing available, so wait and retry
             auto timeout = std::chrono::system_clock::now() + kTimeout;
             if ( _cond.wait_until(lock, timeout) == std::cv_status::timeout ) borrowFailed(cache);
         }
@@ -276,7 +329,7 @@ namespace litecore {
                 Assert(entry.borrowCount > 1 || !db->isInTransaction(), "Returning db while in transaction");
                 if ( --entry.borrowCount == 0 ) {
                     entry.borrower = {};
-                    if ( cache.created > cache.capacity || _closed ) {
+                    if ( cache.created > cache.capacity || _status != Status::online ) {
                         // Toss out a DB if capacity was lowered after it was checked out, or I'm closed:
                         closeDB(std::move(db));
                         entry.db = nullptr;

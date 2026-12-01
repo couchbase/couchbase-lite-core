@@ -146,6 +146,11 @@ namespace litecore {
         /// The transaction automatically commits after `fn` returns, or aborts if it throws.
         inline auto inTransaction(auto fn);
 
+        /// Changes the database's encryption key.
+        /// Call this, instead of on a borrowed writeable C4Database: this method closes all other
+        /// connections and updates the shared config with the new key.
+        void rekey(C4EncryptionKey* C4NULLABLE);
+
       protected:
         ~DatabasePool() override;
         std::string loggingIdentifier() const override;
@@ -176,8 +181,12 @@ namespace litecore {
             unsigned borrowedCount() const noexcept { return created - available; }
         };
 
+        enum class Status { online, rekeying, closed };
+
         DatabasePool(DatabasePool&&)                = delete;
         DatabasePool&     operator=(DatabasePool&&) = delete;
+        void              checkStatus() const;
+        void              _waitForAllClosed(bool writeableToo, std::unique_lock<std::mutex>&);
         BorrowedDatabase  borrow(Cache& cache, bool orWait);
         [[noreturn]] void borrowFailed(Cache&);
 
@@ -187,16 +196,16 @@ namespace litecore {
         void                    _closeUnused(Cache&);
         void                    _closeAll(Cache&);
 
-        std::string const                _dbName;          // Name of database
-        C4DatabaseConfig2                _dbConfig;        // Database config
-        fleece::alloc_slice              _dbDir;           // Parent directory of database
-        mutable std::mutex               _mutex;           // Thread-safety
-        mutable std::condition_variable  _cond;            // Used for waiting for a db
-        std::function<void(C4Database*)> _initializer;     // Init fn called on each new database
-        Cache                            _readOnly;        // Manages read-only databases
-        Cache                            _readWrite;       // Manages writeable databases
-        int                              _dbTag  = -1;     // C4DatabaseTag
-        bool                             _closed = false;  // Set by `close`
+        std::string const                _dbName;                   // Name of database
+        C4DatabaseConfig2                _dbConfig;                 // Database config
+        fleece::alloc_slice              _dbDir;                    // Parent directory of database
+        mutable std::mutex               _mutex;                    // Thread-safety
+        mutable std::condition_variable  _cond;                     // Used for waiting for a db
+        std::function<void(C4Database*)> _initializer;              // Init fn called on each new database
+        Cache                            _readOnly;                 // Manages read-only databases
+        Cache                            _readWrite;                // Manages writeable databases
+        int                              _dbTag  = -1;              // C4DatabaseTag
+        Status                           _status = Status::online;  // Set by `close` and `rekey`
     };
 
     /** A helper type that's a reference to either a C4Database or a DatabasePool. */
