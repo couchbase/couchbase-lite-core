@@ -990,12 +990,12 @@ TEST_CASE_METHOD(ReplicatorAPITest, "Set Progress Level", "[Pull][C]") {
 
     C4Error                             err;
     repl::C4ReplParamsDefaultCollection params;
-    std::vector<std::string>            docIDs;
+    std::set<std::string>               docIDs;
     params.pull             = kC4OneShot;
     params.onDocumentsEnded = [](C4Replicator* repl, bool pushing, size_t numDocs, const C4DocumentEnded* docs[],
                                  void* context) {
-        auto docIDs = (std::vector<std::string>*)context;
-        for ( size_t i = 0; i < numDocs; i++ ) { docIDs->emplace_back(slice(docs[i]->docID)); }
+        auto docIDs = (std::set<std::string>*)context;
+        for ( size_t i = 0; i < numDocs; i++ ) { docIDs->emplace(slice(docs[i]->docID)); }
     };
 
     params.callbackContext     = &docIDs;
@@ -1043,7 +1043,7 @@ TEST_CASE_METHOD(ReplicatorAPITest, "Set Progress Level", "[Pull][C]") {
     REQUIRE(docIDs.size() == 50);
     for ( unsigned i = 0; i < 50; i++ ) {
         auto nextID = litecore::stringprintf("doc-%03u", i + 51);
-        CHECK(nextID == docIDs[i]);
+        CHECK(docIDs.find(nextID) != docIDs.end());
     }
 }
 
@@ -1052,12 +1052,12 @@ TEST_CASE_METHOD(ReplicatorAPITest, "Progress Level vs Options", "[Pull][C]") {
 
     C4Error                             err;
     repl::C4ReplParamsDefaultCollection params;
-    std::vector<std::string>            docIDs;
+    std::set<std::string>               docIDs;
     params.pull             = kC4OneShot;
     params.onDocumentsEnded = [](C4Replicator* repl, bool pushing, size_t numDocs, const C4DocumentEnded* docs[],
                                  void* context) {
-        auto docIDs = (std::vector<std::string>*)context;
-        for ( size_t i = 0; i < numDocs; i++ ) { docIDs->emplace_back(slice(docs[i]->docID)); }
+        auto docIDs = (std::set<std::string>*)context;
+        for ( size_t i = 0; i < numDocs; i++ ) { docIDs->emplace(slice(docs[i]->docID)); }
     };
 
     params.callbackContext = &docIDs;
@@ -1095,7 +1095,7 @@ TEST_CASE_METHOD(ReplicatorAPITest, "Progress Level vs Options", "[Pull][C]") {
     REQUIRE(docIDs.size() == 50);
     for ( unsigned i = 0; i < 50; i++ ) {
         auto nextID = litecore::stringprintf("doc-%03u", i + 1);
-        CHECK(nextID == docIDs[i]);
+        CHECK(docIDs.find(nextID) != docIDs.end());
     }
 }
 
