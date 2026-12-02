@@ -30,14 +30,14 @@ jobs:
     runs-on: macOS-latest
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         submodules: recursive
 
 #### BUILD
 
     - name: "Build C++ Tests"
-      uses: sersoft-gmbh/xcodebuild-action@v3.2.0
+      uses: sersoft-gmbh/xcodebuild-action@0ca4718a95614a09f11d8a588970a1ccc4c77619 # v3.2.0
       with:
         project: Xcode/LiteCore.xcodeproj
         scheme: LiteCore C++ Tests
@@ -47,7 +47,7 @@ jobs:
         output-formatter: ""   # Experimental
 
     - name: "Build C4Tests"
-      uses: sersoft-gmbh/xcodebuild-action@v3.2.0
+      uses: sersoft-gmbh/xcodebuild-action@0ca4718a95614a09f11d8a588970a1ccc4c77619 # v3.2.0
       with:
         project: Xcode/LiteCore.xcodeproj
         scheme: LiteCore C Tests
