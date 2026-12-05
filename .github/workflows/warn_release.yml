@@ -33,7 +33,7 @@ jobs:
             Please confirm this PR is one of the following:
 
             - [ ] A response to a customer ask
-            - [ ] A change per our security policy
+            - [ ] An approved backport
             - [ ] A non-functional change (e.g. changes needed for building an older version)
             - [ ] A bug fix for a x.y.0 release
             - [ ] A change that has been granted an exception (please comment)`
