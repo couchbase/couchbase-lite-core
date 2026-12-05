@@ -56,6 +56,8 @@ namespace litecore::websocket {
     // private shared constructor
     BuiltInWebSocket::BuiltInWebSocket(const URL& url, Role role, const Parameters& parameters)
         : WebSocketImpl(url, role, true, parameters), _readBuffer(kReadBufferSize) {
+        // Preflight the Poller.
+        (void)Poller::instance();
         TCPSocket::initialize();
     }
 
@@ -67,10 +69,6 @@ namespace litecore::websocket {
     }
 
     // server constructor
-    //
-    // `socket` was accepted on the Poller's thread, so a Poller already exists. Together with
-    // _bgConnect() acquiring the Poller before connecting a client, `_socket != nullptr` always
-    // implies that Poller::instance() is valid (and won't throw).
     BuiltInWebSocket::BuiltInWebSocket(const URL& url, const Parameters& parameters,
                                        unique_ptr<net::ResponderSocket> socket)
         : BuiltInWebSocket(url, Role::Server, parameters) {
@@ -121,11 +119,6 @@ namespace litecore::websocket {
         } else {
             // Client-side; actually connect now:
             try {
-                // Acquire the Poller first. Poller() can throw (e.g. out of file descriptors,
-                // or the Windows loopback socket pair failing); here that becomes a connect error
-                // instead of an uncaught exception on this thread. `_socket` is still null, so
-                // the handler below never touches the Poller again.
-                (void)Poller::instance();
                 auto socket = _connectLoop();
                 _database   = nullptr;
                 if ( !socket ) {
