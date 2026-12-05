@@ -13,6 +13,7 @@
 #include "BuiltInWebSocket.hh"
 #include "TLSContext.hh"
 #include "HTTPLogic.hh"
+#include "Poller.hh"
 #include "Certificate.hh"
 #include "CookieStore.hh"
 #include "DBAccess.hh"
@@ -55,6 +56,8 @@ namespace litecore::websocket {
     // private shared constructor
     BuiltInWebSocket::BuiltInWebSocket(const URL& url, Role role, const Parameters& parameters)
         : WebSocketImpl(url, role, true, parameters), _readBuffer(kReadBufferSize) {
+        // Preflight the Poller.
+        (void)Poller::instance();
         TCPSocket::initialize();
     }
 
