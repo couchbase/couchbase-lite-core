@@ -56,9 +56,10 @@ namespace litecore::websocket {
     // private shared constructor
     BuiltInWebSocket::BuiltInWebSocket(const URL& url, Role role, const Parameters& parameters)
         : WebSocketImpl(url, role, true, parameters), _readBuffer(kReadBufferSize) {
-        // Preflight the Poller.
-        (void)Poller::instance();
+        // Initialize sockets before preflighting the Poller, because on Windows the Poller
+        // relies on sockets.
         TCPSocket::initialize();
+        (void)Poller::instance();
     }
 
     // client constructor
