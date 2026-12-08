@@ -30,7 +30,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             github.rest.issues.createComment({
@@ -47,7 +47,7 @@ jobs:
             - [ ] A bug fix for a x.y.0 release
             - [ ] A change that has been granted an exception (please comment)`
             })
-      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         if: ${{ inputs.assignee != '' || inputs.reviewer != '' }}
         env:
           ASSIGNEE: ${{ inputs.assignee }}
