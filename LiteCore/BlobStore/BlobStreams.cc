@@ -75,7 +75,15 @@ namespace litecore {
         close();
         if ( !dstPath.exists() ) {
             _tmpPath.setReadOnly(true);
-            _tmpPath.moveTo(dstPath);
+            try {
+                _tmpPath.moveTo(dstPath);
+            } catch ( ... ) {
+                // A concurrent install of the same blob may have created dstPath after the check above.
+                // On Windows, renaming over the (read-only) existing file then fails; that is fine since
+                // the identical blob is already in place.
+                if ( !dstPath.exists() ) throw;
+                deleteTempFile();
+            }
         } else {
             // If the destination already exists, then this blob
             // already exists and doesn't need to be written again
