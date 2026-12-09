@@ -37,7 +37,7 @@ jobs:
 #### BUILD
 
     - name: "Build C++ Tests"
-      uses: sersoft-gmbh/xcodebuild-action@0ca4718a95614a09f11d8a588970a1ccc4c77619 # v3.2.0
+      uses: sersoft-gmbh/xcodebuild-action@3a8a748098f979d21942e2b0d036517780ae6847 # v4.0.0
       with:
         project: Xcode/LiteCore.xcodeproj
         scheme: LiteCore C++ Tests
@@ -47,7 +47,7 @@ jobs:
         output-formatter: ""   # Experimental
 
     - name: "Build C4Tests"
-      uses: sersoft-gmbh/xcodebuild-action@0ca4718a95614a09f11d8a588970a1ccc4c77619 # v3.2.0
+      uses: sersoft-gmbh/xcodebuild-action@3a8a748098f979d21942e2b0d036517780ae6847 # v4.0.0
       with:
         project: Xcode/LiteCore.xcodeproj
         scheme: LiteCore C Tests
