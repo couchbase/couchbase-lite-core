@@ -65,17 +65,17 @@ namespace litecore {
     }
 
 #ifdef _MSC_VER
-    const string            FilePath::kSeparator = "\\";
-    static const char       kSeparatorChar       = '\\';
-    static const char       kQuotedSeparatorChar = ':';
-    static constexpr const char* kCurrentDir = ".";
-    typedef struct _stat64  lc_stat_t;
+    const string                 FilePath::kSeparator = "\\";
+    static const char            kSeparatorChar       = '\\';
+    static const char            kQuotedSeparatorChar = ':';
+    static constexpr const char* kCurrentDir          = ".";
+    typedef struct _stat64       lc_stat_t;
 #else
-    const string            FilePath::kSeparator = "/";
-    static const char       kSeparatorChar       = '/';
-    static const char       kQuotedSeparatorChar = ':';
-    static constexpr const char* kCurrentDir = ".";
-    typedef struct stat     lc_stat_t;
+    const string                 FilePath::kSeparator = "/";
+    static const char            kSeparatorChar       = '/';
+    static const char            kQuotedSeparatorChar = ':';
+    static constexpr const char* kCurrentDir          = ".";
+    typedef struct stat          lc_stat_t;
 #endif
 
     // std::filesystem::path treats '/' as a separator for parsing purposes on every platform,
