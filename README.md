@@ -138,7 +138,7 @@ cmake \
     -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="${SDK_HOME}/ndk/${NDK_VER}/build/cmake/android.toolchain.cmake" \
     -DCMAKE_MAKE_PROGRAM="ninja" \
-    -DANDROID_NATIVE_API_LEVEL=22 \
+    -DANDROID_NATIVE_API_LEVEL=24 \
     -DANDROID_ABI=armeabi-v7a \
     -DCMAKE_BUILD_TYPE=MinSizeRel \
     ../../../..

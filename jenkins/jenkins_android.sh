@@ -66,7 +66,7 @@ pushd "couchbase-lite-core/build_cmake/android/armeabi-v7a"
 ${CMAKE} \
     -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="${SDK_HOME}/ndk/${NDK_VER}/build/cmake/android.toolchain.cmake" \
-    -DANDROID_PLATFORM=22 \
+    -DANDROID_PLATFORM=24 \
     -DANDROID_ABI=armeabi-v7a \
     -DBUILD_ENTERPRISE=ON \
     -DEMBEDDED_MDNS=ON \
@@ -82,7 +82,7 @@ pushd "couchbase-lite-core/build_cmake/android/arm64-v8a"
 ${CMAKE} \
     -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="${SDK_HOME}/ndk/${NDK_VER}/build/cmake/android.toolchain.cmake" \
-    -DANDROID_PLATFORM=22 \
+    -DANDROID_PLATFORM=24 \
     -DANDROID_ABI=arm64-v8a \
     -DBUILD_ENTERPRISE=ON \
     -DEMBEDDED_MDNS=ON \

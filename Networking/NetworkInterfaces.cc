@@ -37,10 +37,6 @@
 #    include <SystemConfiguration/SystemConfiguration.h>
 #endif
 
-#ifdef __ANDROID__
-#    include "getifaddrs.h"
-#endif
-
 namespace litecore::net {
     using namespace std;
     using namespace fleece;
