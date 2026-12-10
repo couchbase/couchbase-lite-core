@@ -298,7 +298,7 @@ namespace litecore {
         if ( err == 0 ) return false;
 
 #ifdef _MSC_VER
-        if ( errno == EACCES ) {
+        if ( err == EACCES ) {
             setReadOnly(false);
             result = filesystem::remove(_path, ec);
             if ( result == 0 ) { return true; }
