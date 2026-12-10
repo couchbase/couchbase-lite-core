@@ -68,13 +68,13 @@ namespace litecore {
     const string            FilePath::kSeparator = "\\";
     static const char       kSeparatorChar       = '\\';
     static const char       kQuotedSeparatorChar = ':';
-    static filesystem::path kCurrentDir          = ".";
+    static constexpr const char* kCurrentDir = ".";
     typedef struct _stat64  lc_stat_t;
 #else
     const string            FilePath::kSeparator = "/";
     static const char       kSeparatorChar       = '/';
     static const char       kQuotedSeparatorChar = ':';
-    static filesystem::path kCurrentDir          = ".";
+    static constexpr const char* kCurrentDir = ".";
     typedef struct stat     lc_stat_t;
 #endif
 
@@ -111,13 +111,13 @@ namespace litecore {
         }
     }
 
-    FilePath::FilePath() : FilePath(kCurrentDir) {}
+    FilePath::FilePath() : FilePath(filesystem::path(kCurrentDir)) {}
 
     FilePath::operator alloc_slice() const { return alloc_slice(_path.string()); }
 
     pair<string, string> FilePath::splitPath(string_view path) {
         filesystem::path fsPath(path);
-        if ( !fsPath.has_root_path() ) { return {kCurrentDir.string(), string(path)}; }
+        if ( !fsPath.has_root_path() ) { return {kCurrentDir, string(path)}; }
 
         if ( filesystem::is_directory(fsPath) ) { return {fsPath.string(), ""}; }
 
@@ -192,7 +192,7 @@ namespace litecore {
             if ( _path.string() == kCurrentDir ) { error::_throw(error::POSIX, EINVAL); }
 
             // relative path with no parent
-            return FilePath(kCurrentDir);
+            return FilePath(filesystem::path(kCurrentDir));
         }
 
         return FilePath(std::move(parent));
