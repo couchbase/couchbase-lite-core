@@ -24,8 +24,6 @@
 #    define strncasecmp _strnicmp
 #    define strcasecmp  _stricmp
 #    define fdclose     ::_close
-#    define cbl_open    ::_open
-#    define cbl_close   ::_close
 
 #    define R_OK 1
 #    define W_OK 2
@@ -42,17 +40,17 @@ namespace litecore {
     int   chmod_u8(const char* const filename, int mode);
     int   access_u8(const char* const path, int mode);
     FILE* fopen_u8(const char* const path, const char* const mode);
+    int   open_u8(const char* const path, int flags, int mode);
 }  // namespace litecore
 
 #else
 
 #    include <cstdio>
+#    include <fcntl.h>
 #    include <sys/stat.h>
 #    include <unistd.h>
 
-#    define fdclose   ::close
-#    define cbl_open  ::open
-#    define cbl_close ::close
+#    define fdclose ::close
 
 namespace litecore {
     inline int mkdir_u8(const char* const path NONNULL, int mode) { return ::mkdir(path, (mode_t)mode); }
@@ -74,6 +72,8 @@ namespace litecore {
     inline FILE* fopen_u8(const char* const path NONNULL, const char* const mode NONNULL) {
         return ::fopen(path, mode);
     }
+
+    inline int open_u8(const char* const path NONNULL, int flags, int mode) { return ::open(path, flags, mode); }
 }  // namespace litecore
 
 #endif

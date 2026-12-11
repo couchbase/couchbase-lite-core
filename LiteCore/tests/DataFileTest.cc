@@ -22,6 +22,7 @@
 #endif
 
 #include "LiteCoreTest.hh"
+#include <set>
 #include <sstream>
 #include <cinttypes>
 
@@ -656,6 +657,9 @@ TEST_CASE("CanonicalPath") {
     startPath += "../subfolder/";
     auto endPath = tmpPath + "/subfolder";
     ::mkdir(endPath.c_str(), 777);
+#    if __APPLE__ && !TARGET_OS_IPHONE
+    endPath   = "/private" + endPath;
+#    endif
 #endif
 
     FilePath path(startPath);
@@ -668,6 +672,9 @@ TEST_CASE("CanonicalPath") {
     startPath = tmpPath + (const char*)u8"日本語";
     ::mkdir(startPath.c_str(), 777);
     endPath = startPath;
+#    if __APPLE__ && !TARGET_OS_IPHONE
+    endPath = "/private" + endPath;
+#    endif
 #endif
 
     path = FilePath(startPath);
@@ -676,7 +683,7 @@ TEST_CASE("CanonicalPath") {
 
 TEST_CASE("ParentDir") {
 #ifdef _MSC_VER
-    CHECK(FilePath("C:\\").parentDir().path() == "C:");
+    CHECK(FilePath("C:\\").parentDir().path() == "C:\\");
     CHECK(FilePath("D:\\folder\\subfolder\\file").parentDir().path() == "D:\\folder\\subfolder");
     CHECK(FilePath("C:\\folder\\subfolder\\").parentDir().path() == "C:\\folder");
     CHECK(FilePath("C:\\folder\\file").parentDir().path() == "C:\\folder");
@@ -698,6 +705,181 @@ TEST_CASE("ParentDir") {
         ss << "." << FilePath::kSeparator;
         auto success = FilePath(ss.str()).parentDir();
     });
+}
+
+TEST_CASE("FilePath mkdir", "[FilePath]") {
+    FilePath base = TestFixture::sTempDir["FilePathTest_"].mkTempDir();
+
+    FilePath sub = base["sub"];
+    // Reports whether the directory was created, so a caller can tell a new one from an existing one:
+    CHECK(sub.mkdir());
+    CHECK(!sub.mkdir());
+    CHECK(sub.existsAsDir());
+
+#ifndef _MSC_VER
+    // The mode is applied when the directory is created, so it can't be wider than requested:
+    struct stat st {};
+
+    REQUIRE(::stat(sub.path().c_str(), &st) == 0);
+    CHECK((st.st_mode & 077) == 0);
+#endif
+
+    CHECK(base.delRecursive());
+    CHECK(!base.exists());
+}
+
+TEST_CASE("FilePath directory intent", "[FilePath]") {
+    FilePath base = TestFixture::sTempDir["FilePathTest_"].mkTempDir();
+
+    // A trailing separator marks a directory even though it doesn't exist yet:
+    FilePath notYet(base.path() + FilePath::kSeparator + "new" + FilePath::kSeparator);
+    CHECK(!notYet.exists());
+    CHECK(notYet.isDir());
+    FilePath child = notYet.subdirectoryNamed("child");
+    CHECK(child.isDir());
+    CHECK(!FilePath(base.path() + FilePath::kSeparator + "plain").isDir());
+
+    // A directory that was created as such, but is missing, can't be enumerated. (If it were taken for a
+    // file, this would enumerate the directory that contains it.)
+    FilePath missing = FilePath::directory(base.path() + FilePath::kSeparator + "missing");
+    CHECK(missing.isDir());
+    ExpectException(error::LiteCore, error::NotFound, [&] { missing.forEachFile([](const FilePath&) {}); });
+
+    // dirName() is the whole directory path, with a trailing separator:
+    FilePath file = base["db.sqlite3"];
+    CHECK(file.dirName() == base.path() + FilePath::kSeparator);
+    CHECK(file.fileName() == "db.sqlite3");
+    CHECK(file.dir().path() == base.path());
+
+    CHECK(base.delRecursive());
+}
+
+TEST_CASE("FilePath errors", "[FilePath]") {
+    FilePath base = TestFixture::sTempDir["FilePathTest_"].mkTempDir();
+
+    // A missing path is not the same as a path that isn't a directory:
+    // (ENOENT is reported as the LiteCore error NotFound)
+    ExpectException(error::LiteCore, error::NotFound, [&] { base["missing"].mustExistAsDir(); });
+    FILE*    f    = nullptr;
+    FilePath file = base["file_"].mkTempFile(&f);
+    fclose(f);
+    ExpectException(error::POSIX, ENOTDIR, [&] { file.mustExistAsDir(); });
+
+    CHECK(!base["missing"].del());
+    CHECK(base["missing"].lastModified() == -1);
+    CHECK(base["missing"].dataSize() == -1);
+
+    // A fresh file's modification time is its real (Unix) time:
+    CHECK(std::abs((long long)(file.lastModified() - time(nullptr))) < 60);
+
+    CHECK(base.delRecursive());
+}
+
+TEST_CASE("FilePath temp files", "[FilePath]") {
+    FilePath base = TestFixture::sTempDir["FilePathTest_"].mkTempDir();
+
+    FILE*    f1 = nullptr;
+    FilePath t1 = base["tmp_"].mkTempFile(&f1);
+    FilePath t2 = base["tmp_"].mkTempFile();
+    CHECK(t1.path() != t2.path());
+    REQUIRE(f1);
+    fclose(f1);
+
+    FilePath td = base["tmpdir_"].mkTempDir();
+    CHECK(td.existsAsDir());
+    CHECK(td.isDir());
+
+#ifndef _MSC_VER
+    struct stat st {};
+
+    REQUIRE(::stat(t1.path().c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0600);
+    REQUIRE(::stat(td.path().c_str(), &st) == 0);
+    CHECK((st.st_mode & 0777) == 0700);
+#endif
+
+    // Moving onto an existing file replaces it:
+    t1.moveTo(t2);
+    CHECK(!t1.exists());
+    CHECK(t2.exists());
+
+    CHECK(base.delRecursive());
+}
+
+TEST_CASE("FilePath enumeration", "[FilePath]") {
+    // Relative directories: the entries must not have the directory prefixed twice.
+    FilePath rel = FilePath("FilePathEnumTest_").mkTempDir();
+    REQUIRE(!std::filesystem::path(rel.path()).is_absolute());
+    FilePath file = rel["abc_"].mkTempFile();
+    FilePath sub  = rel["subdir"];
+    CHECK(sub.mkdir());
+
+    set<string> found;
+    rel.forEachFile([&](const FilePath& f) {
+        CHECK(f.exists());
+        found.insert(f.fileOrDirName());
+    });
+    CHECK(found == set<string>{file.fileOrDirName(), "subdir"});
+
+    found.clear();
+    rel["abc_"].forEachMatch([&](const FilePath& f) {
+        CHECK(f.exists());
+        found.insert(f.fileOrDirName());
+    });
+    CHECK(found == set<string>{file.fileOrDirName()});
+
+    // A name with no directory part, which doesn't exist itself, matches in the current directory:
+    bool sawIt = false;
+    FilePath("FilePathEnumTest_").forEachMatch([&](const FilePath& f) {
+        sawIt = sawIt || f.fileOrDirName() == rel.fileOrDirName();
+    });
+    CHECK(sawIt);
+
+    CHECK(rel.delRecursive());
+}
+
+TEST_CASE("FilePath non-ASCII names", "[FilePath]") {
+    // Paths are UTF-8 strings; on Windows they must not be read in the ANSI code page.
+    FilePath base = TestFixture::sTempDir["FilePathTest_"].mkTempDir();
+
+    string   name = (const char*)u8"日本語_";
+    FilePath dir  = base[name].mkTempDir();
+    CHECK(dir.existsAsDir());
+    CHECK(dir.fileOrDirName().find(name) == 0);
+
+    FilePath file = dir[name].mkTempFile();
+    CHECK(file.exists());
+
+    FilePath copy = dir["copy.txt"];
+    file.copyTo(copy);
+    CHECK(copy.exists());
+
+    set<string> found;
+    dir.forEachFile([&](const FilePath& f) { found.insert(f.fileOrDirName()); });
+    CHECK(found.count(file.fileOrDirName()) == 1);
+    CHECK(found.count("copy.txt") == 1);
+    CHECK(std::filesystem::path(dir.canonicalPath()).is_absolute());
+
+    CHECK(base.delRecursive());
+    CHECK(!base.exists());
+}
+
+TEST_CASE("FilePath splitPath", "[FilePath]") {
+    using P          = pair<string, string>;
+    const string sep = FilePath::kSeparator;
+    CHECK(FilePath::splitPath("file.sqlite3") == P{".", "file.sqlite3"});
+    CHECK(FilePath::splitPath("folder" + sep + "file.sqlite3") == P{"folder", "file.sqlite3"});
+    CHECK(FilePath::splitPath("a" + sep + "b" + sep + "file") == P{"a" + sep + "b", "file"});
+    CHECK(FilePath::splitPath("a" + sep + "b" + sep) == P{"a" + sep + "b", ""});
+#ifndef _MSC_VER
+    CHECK(FilePath::splitPath("/folder/file") == P{"/folder", "file"});
+    CHECK(FilePath::splitPath("/") == P{"/", ""});
+#endif
+}
+
+TEST_CASE("FilePath canonicalPath of relative path", "[FilePath]") {
+    FilePath rel("does_not_exist_yet/file");
+    CHECK(std::filesystem::path(rel.canonicalPath()).is_absolute());
 }
 
 #pragma mark - ENCRYPTION:

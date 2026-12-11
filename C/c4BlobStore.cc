@@ -103,9 +103,11 @@ C4BlobStore::~C4BlobStore() = default;
 
 void C4BlobStore::deleteStore() { dir().delRecursive(); }
 
-FilePath C4BlobStore::dir() const { return filesystem::path(_dirPath); }
+// Always a directory, even if the store doesn't exist (yet); otherwise a missing store would be taken for a
+// file, and enumerating it would enumerate the directory that contains it.
+FilePath C4BlobStore::dir() const { return FilePath::directory(_dirPath); }
 
-FilePath C4BlobStore::pathForKey(C4BlobKey key) const { return filesystem::path(_dirPath) / BlobKeyToFilename(key); }
+FilePath C4BlobStore::pathForKey(C4BlobKey key) const { return pathFromUTF8(_dirPath) / BlobKeyToFilename(key); }
 
 alloc_slice C4BlobStore::getFilePath(C4BlobKey key) const {
     FilePath path = pathForKey(key);

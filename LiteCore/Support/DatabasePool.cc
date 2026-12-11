@@ -87,7 +87,7 @@ namespace litecore {
     }
 
     FilePath DatabasePool::databasePath() const {
-        return filesystem::path(_dbDir.asString()) / (_dbName + kC4DatabaseFilenameExtension);
+        return pathFromUTF8(_dbDir.asString()) / (_dbName + kC4DatabaseFilenameExtension);
     }
 
     unsigned DatabasePool::capacity() const noexcept {

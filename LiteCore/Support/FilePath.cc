@@ -19,6 +19,10 @@
 #include "betterassert.hh"
 #include <sqlite3.h>  // for sqlite3_temp_directory
 #include <fcntl.h>
+#include <sys/stat.h>
+#ifdef _MSC_VER
+#    include <io.h>
+#endif
 #include <cerrno>
 #include <cstdio>
 #include <chrono>
@@ -27,26 +31,13 @@
 #include <mutex>
 #include <random>
 #include <fstream>
+#include <system_error>
 
 using namespace std;
 using namespace fleece;
 using namespace litecore;
 
 namespace litecore {
-
-    static filesystem::perms perms_from_mode(int mode) {
-        filesystem::perms perms = filesystem::perms::none;
-        if ( mode & 0400 ) perms |= filesystem::perms::owner_read;
-        if ( mode & 0200 ) perms |= filesystem::perms::owner_write;
-        if ( mode & 0100 ) perms |= filesystem::perms::owner_exec;
-        if ( mode & 0040 ) perms |= filesystem::perms::group_read;
-        if ( mode & 0020 ) perms |= filesystem::perms::group_write;
-        if ( mode & 0010 ) perms |= filesystem::perms::group_exec;
-        if ( mode & 0004 ) perms |= filesystem::perms::others_read;
-        if ( mode & 0002 ) perms |= filesystem::perms::others_write;
-        if ( mode & 0001 ) perms |= filesystem::perms::others_exec;
-        return perms;
-    }
 
     static int to_errno(const std::error_code& ec) {
         if ( ec.category() == std::generic_category() ) { return ec.value(); }
@@ -83,6 +74,7 @@ namespace litecore {
     // in this codebase build directory paths with a literal trailing '/' regardless of platform,
     // so trailing-separator trimming must recognize '/' as well as the native separator.
     static bool endsWithSeparator(const string& pathStr) {
+        if ( pathStr.empty() ) return false;
         char c = pathStr.back();
 #ifdef _MSC_VER
         return c == '/' || c == kSeparatorChar;
@@ -91,42 +83,60 @@ namespace litecore {
 #endif
     }
 
+    // Remembers whether `path` had a trailing separator (i.e. denotes a directory), and removes it
+    // unless the path is a root, because otherwise it messes with the parentDir() logic. A root
+    // (such as "/" or "C:\") keeps its separator: "C:" alone means the current directory of drive C.
+    static void trimTrailingSeparator(filesystem::path& path, bool& dirIntent) {
+        auto pathStr = pathToUTF8(path);
+        dirIntent    = endsWithSeparator(pathStr);
+        if ( !dirIntent ) return;
+
+        auto root    = pathToUTF8(path.root_path());
+        bool trimmed = false;
+        while ( pathStr.size() > 1 && pathStr != root && endsWithSeparator(pathStr) ) {
+            pathStr.pop_back();
+            trimmed = true;
+        }
+        if ( trimmed ) path = pathFromUTF8(pathStr);
+    }
+
     FilePath::FilePath(std::filesystem::path&& path) : _path(std::move(path)) {
-        auto pathStr = _path.string();
-
-        // Trim off ending separator unless it's root because otherwise it
-        // messes with the existing parentDir() logic.
-        if ( pathStr.size() > 1 && endsWithSeparator(pathStr) ) {
-            _path = filesystem::path(pathStr.substr(0, pathStr.size() - 1));
-        }
+        trimTrailingSeparator(_path, _dirIntent);
     }
 
-    FilePath::FilePath(const std::filesystem::path& path) : _path(path) {
-        auto pathStr = _path.string();
+    FilePath::FilePath(const std::filesystem::path& path) : _path(path) { trimTrailingSeparator(_path, _dirIntent); }
 
-        // Trim off ending separator unless it's root because otherwise it
-        // messes with the existing parentDir() logic.
-        if ( pathStr.size() > 1 && endsWithSeparator(pathStr) ) {
-            _path = filesystem::path(pathStr.substr(0, pathStr.size() - 1));
-        }
+    FilePath::FilePath(const std::string& path) : FilePath(pathFromUTF8(path)) {}
+
+    FilePath::FilePath(std::string_view path) : FilePath(pathFromUTF8(path)) {}
+
+    FilePath::FilePath(const char* path) : FilePath(pathFromUTF8(path)) {}
+
+    FilePath::FilePath() : FilePath(filesystem::path(kCurrentDir)) { _dirIntent = true; }
+
+    FilePath FilePath::directory(const std::string& path) { return FilePath(path).asDirectory(); }
+
+    FilePath FilePath::asDirectory() const {
+        FilePath result(*this);
+        result._dirIntent = true;
+        return result;
     }
 
-    FilePath::FilePath() : FilePath(filesystem::path(kCurrentDir)) {}
-
-    FilePath::operator alloc_slice() const { return alloc_slice(_path.string()); }
+    FilePath::operator alloc_slice() const { return alloc_slice(pathToUTF8(_path)); }
 
     pair<string, string> FilePath::splitPath(string_view path) {
-        filesystem::path fsPath(path);
-        if ( !fsPath.has_root_path() ) { return {kCurrentDir, string(path)}; }
+        // A purely textual split, like FilePath itself: a trailing separator marks a directory.
+        FilePath fp(path);
+        if ( fp._dirIntent ) return {fp.path(), ""};
 
-        if ( filesystem::is_directory(fsPath) ) { return {fsPath.string(), ""}; }
-
-        return {fsPath.parent_path().string(), fsPath.filename().string()};
+        filesystem::path fsPath = pathFromUTF8(path);
+        if ( !fsPath.has_parent_path() ) { return {kCurrentDir, string(path)}; }
+        return {pathToUTF8(fsPath.parent_path()), pathToUTF8(fsPath.filename())};
     }
 
     pair<string, string> FilePath::splitExtension(const string& file) {
-        filesystem::path fsPath(file);
-        return {fsPath.stem().string(), fsPath.extension().string()};
+        filesystem::path fsPath = pathFromUTF8(file);
+        return {pathToUTF8(fsPath.stem()), pathToUTF8(fsPath.extension())};
     }
 
     string FilePath::sanitizedFileName(string name) {
@@ -137,11 +147,12 @@ namespace litecore {
     }
 
     static filesystem::path addExtension(const filesystem::path& name, const string& ext) {
-        return (ext[0] == '.') ? name.filename().string() + ext : name.filename().string() + "." + ext;
+        auto base = pathToUTF8(name.filename());
+        return pathFromUTF8((ext[0] == '.') ? base + ext : base + "." + ext);
     }
 
     FilePath FilePath::withExtension(const string& ext) const {
-        auto name = unextendedName();
+        auto name = pathFromUTF8(unextendedName());
         if ( ext.empty() ) return filesystem::path(_path.parent_path()) / name;
         else
             return filesystem::path(_path.parent_path()) / addExtension(name, ext);
@@ -160,27 +171,63 @@ namespace litecore {
 
     FilePath FilePath::appendingToName(const std::string& suffix) const {
         auto otherPath = _path;
-        otherPath += suffix;
+        otherPath += pathFromUTF8(suffix);
         return FilePath(std::move(otherPath));
+    }
+
+    string FilePath::dirName() const {
+        auto   d = isDir() ? _path : _path.parent_path();
+        string s = d.empty() ? string(kCurrentDir) : pathToUTF8(d);
+        if ( !endsWithSeparator(s) ) s += kSeparatorChar;
+        return s;
+    }
+
+    string FilePath::canonicalPath() const {
+        error_code ec;
+        auto       abs = filesystem::absolute(_path, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+#ifdef _MSC_VER
+        // Like GetFullPathName: makes the path absolute and removes "." and "..", but does not
+        // resolve links, and doesn't require the path to exist.
+        return pathToUTF8(abs.lexically_normal());
+#else
+        // Like realpath, except that the path (or its tail) does not have to exist.
+        auto canon = filesystem::weakly_canonical(abs, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+        return pathToUTF8(canon);
+#endif
+    }
+
+    time_t FilePath::lastModified() const {
+        error_code ec;
+        auto       t = filesystem::last_write_time(_path, ec);
+        if ( ec ) return -1;
+        // file_time_type's clock has an unspecified epoch, so it can't be converted by counting ticks.
+        auto sysTime = chrono::time_point_cast<chrono::system_clock::duration>(
+                t - filesystem::file_time_type::clock::now() + chrono::system_clock::now());
+        return chrono::system_clock::to_time_t(sysTime);
     }
 
     FilePath FilePath::operator[](const string& name) const {
         assert_precondition(isDir());
-        return FilePath(_path / name);
+        if ( name.empty() ) return *this;
+        return FilePath(_path / pathFromUTF8(name));
     }
 
     FilePath FilePath::fileNamed(const std::string& filename) const {
         assert_precondition(isDir());
-        auto retVal = _path / filename;
-        if ( filesystem::exists(retVal) ) { assert_postcondition(!filesystem::is_directory(retVal)); }
+        auto       retVal = _path / pathFromUTF8(filename);
+        error_code ec;
+        if ( filesystem::exists(retVal, ec) ) { assert_postcondition(!filesystem::is_directory(retVal, ec)); }
         return FilePath(std::move(retVal));
     }
 
     FilePath FilePath::subdirectoryNamed(const std::string& dirname) const {
         assert_precondition(isDir());
-        auto retVal = _path / dirname;
-        if ( filesystem::exists(retVal) ) { assert_postcondition(filesystem::is_directory(retVal)); }
-        return FilePath(std::move(retVal));
+        auto       retVal = _path / pathFromUTF8(dirname);
+        error_code ec;
+        if ( filesystem::exists(retVal, ec) ) { assert_postcondition(filesystem::is_directory(retVal, ec)); }
+        return FilePath(std::move(retVal)).asDirectory();
     }
 
     FilePath FilePath::parentDir() const {
@@ -188,14 +235,14 @@ namespace litecore {
         if ( parent == _path ) {
             return *this;  // root directory
         }
-        if ( parent.string().empty() ) {
-            if ( _path.string() == kCurrentDir ) { error::_throw(error::POSIX, EINVAL); }
+        if ( parent.empty() ) {
+            if ( _path == kCurrentDir ) { error::_throw(error::POSIX, EINVAL); }
 
             // relative path with no parent
-            return FilePath(filesystem::path(kCurrentDir));
+            return FilePath(filesystem::path(kCurrentDir)).asDirectory();
         }
 
-        return FilePath(std::move(parent));
+        return FilePath(std::move(parent)).asDirectory();
     }
 
     /* static */ FilePath FilePath::sharedTempDirectory(const string& location) {
@@ -204,44 +251,59 @@ namespace litecore {
 
         // Hardcode tmp name so that a new directory doesn't get created every time
         alternate = alternate.subdirectoryNamed(".cblite");
-        alternate.mkdir(0755);
+        (void)alternate.mkdir(0755);
         return alternate;
     }
 
 #pragma mark - ENUMERATION:
 
-    void FilePath::forEachMatch(function_ref<void(const FilePath&)> fn) const {
-        auto dir = isDir() ? _path : _path.parent_path();
-        for ( const auto& entry : filesystem::directory_iterator(dir) ) {
-            if ( entry.path().filename() == "." || entry.path().filename() == ".." ) continue;
-            if ( !isDir() && entry.path().filename().string().find(_path.filename().string()) != 0 ) continue;
-            fn(FilePath(dir / entry));
+    // Calls `fn` with the full path of each item in this path's directory whose name starts with `prefix`.
+    static void forEachEntry(const filesystem::path& dirPath, const string& prefix,
+                             function_ref<void(const FilePath&)> fn) {
+        // A bare filename has an empty parent, which can't be enumerated.
+        filesystem::path dir = dirPath.empty() ? filesystem::path(kCurrentDir) : dirPath;
+
+        error_code                     ec;
+        filesystem::directory_iterator it(dir, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+        for ( filesystem::directory_iterator end; it != end; it.increment(ec) ) {
+            if ( ec ) break;
+            // The entry's path already includes `dir`, so it must not be joined to it again.
+            const auto& entryPath = it->path();
+            if ( !prefix.empty() && pathToUTF8(entryPath.filename()).find(prefix) != 0 ) continue;
+            fn(FilePath(entryPath));
         }
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+    }
+
+    void FilePath::forEachMatch(function_ref<void(const FilePath&)> fn) const {
+        if ( isDir() ) forEachEntry(_path, "", fn);
+        else
+            forEachEntry(_path.parent_path(), pathToUTF8(_path.filename()), fn);
     }
 
     void FilePath::forEachFile(function_ref<void(const FilePath&)> fn) const {
-        auto dir = isDir() ? _path : _path.parent_path();
-        for ( const auto& entry : filesystem::directory_iterator(dir) ) {
-            if ( entry.path().filename() == "." || entry.path().filename() == ".." ) continue;
-            fn(FilePath(dir / entry));
-        }
+        forEachEntry(isDir() ? _path : _path.parent_path(), "", fn);
     }
 
 #pragma mark - OPERATIONS:
 
     void FilePath::mustExistAsDir() const {
-        if ( !existsAsDir() ) error::_throw(error::POSIX, ENOTDIR);
+        error_code ec;
+        auto       st = filesystem::status(_path, ec);
+        if ( filesystem::is_directory(st) ) return;
+        if ( ec && to_errno(ec) != ENOENT ) error::_throw(error::POSIX, to_errno(ec));
+        // Missing is not the same as not being a directory:
+        error::_throw(error::POSIX, filesystem::exists(st) ? ENOTDIR : ENOENT);
     }
 
     bool FilePath::mkdir(int mode) const {
-        if ( filesystem::exists(_path) ) { return true; }
-
-        error_code ec;
-        if ( !filesystem::create_directory(_path, ec) ) { error::_throw(error::POSIX, to_errno(ec)); }
-
-        filesystem::permissions(_path, perms_from_mode(mode), ec);
-        if ( ec ) { error::_throw(error::POSIX, to_errno(ec)); }
-
+        // Not std::filesystem::create_directory: that would need the permissions to be set
+        // afterwards, bypassing the umask.
+        if ( mkdir_u8(path().c_str(), mode) != 0 ) {
+            if ( errno != EEXIST ) error::_throwErrno();
+            return false;
+        }
         return true;
     }
 
@@ -251,27 +313,29 @@ namespace litecore {
     }
 
     FilePath FilePath::mkTempFile(FILE** outHandle) const {
-        for ( int i = 0; i < numeric_limits<int>::max(); i++ ) {
+        for ( int attempt = 0; attempt < 100; ++attempt ) {
             auto pathTemplate = makePathTemplate(this);
-            if ( filesystem::exists(pathTemplate) ) { continue; }
-
-            ofstream f(pathTemplate, ios::out | ios::binary | ios::trunc);
-            if ( !f ) { error(error::POSIX, EIO, "Unable to create temporary file")._throw(1); }
+            // Exclusive creation, owner-only access, like mkstemp. (_O_BINARY: blobs must be
+            // written verbatim, without LF -> CRLF translation.)
+#ifdef _MSC_VER
+            int fd = open_u8(pathTemplate.c_str(), _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+            int fd = open_u8(pathTemplate.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
+#endif
+            if ( fd < 0 ) {
+                if ( errno == EEXIST ) continue;
+                error::_throwErrno();
+            }
 
             if ( outHandle ) {
-#ifdef _MSC_VER
-                // _open defaults to text mode (LF -> CRLF translation); blobs must be written verbatim.
-                int fd = cbl_open(pathTemplate.c_str(), O_RDWR | O_TRUNC | _O_BINARY);
-#else
-                int fd = cbl_open(pathTemplate.c_str(), O_RDWR | O_TRUNC);
-#endif
-                if ( fd < 0 ) { error(error::POSIX, errno, "Unable to open temporary file")._throw(1); }
-
                 *outHandle = fdopen(fd, "wb+");
                 if ( !*outHandle ) {
-                    cbl_close(fd);
-                    error(error::POSIX, errno, "Unable to fdopen temporary file")._throw(1);
+                    int err = errno;
+                    fdclose(fd);
+                    error::_throw(error::POSIX, err);
                 }
+            } else {
+                fdclose(fd);
             }
 
             return FilePath(pathTemplate);
@@ -281,14 +345,10 @@ namespace litecore {
     }
 
     FilePath FilePath::mkTempDir() const {
-        for ( int i = 0; i < numeric_limits<int>::max(); i++ ) {
+        for ( int attempt = 0; attempt < 100; ++attempt ) {
             auto pathTemplate = makePathTemplate(this);
-            if ( filesystem::exists(pathTemplate) ) { continue; }
-
-            error_code ec;
-            if ( !filesystem::create_directory(pathTemplate, ec) ) { error::_throw(error::POSIX, to_errno(ec)); }
-
-            return FilePath(pathTemplate);
+            if ( mkdir_u8(pathTemplate.c_str(), 0700) == 0 ) return FilePath(pathTemplate).asDirectory();
+            if ( errno != EEXIST ) error::_throwErrno();
         }
 
         error::_throw(error::POSIX, EEXIST);
@@ -296,57 +356,73 @@ namespace litecore {
 
     bool FilePath::del() const {
         error_code ec;
-        auto       result = filesystem::remove(_path, ec);
-        if ( result ) { return true; }
+        if ( filesystem::remove(_path, ec) ) return true;
 
         int err = to_errno(ec);
-        if ( err == 0 ) return false;
+        if ( err == 0 || err == ENOENT ) return false;  // (remove returns false if there was nothing to remove)
 
 #ifdef _MSC_VER
         if ( err == EACCES ) {
             setReadOnly(false);
-            result = filesystem::remove(_path, ec);
-            if ( result == 0 ) { return true; }
+            ec.clear();
+            if ( filesystem::remove(_path, ec) ) return true;
+            err = to_errno(ec);
+            if ( err == 0 || err == ENOENT ) return false;
         }
 #endif
 
-        error(error::POSIX, to_errno(ec), "Couldn't delete file")._throw(1);
+        error(error::POSIX, err, "Couldn't delete file")._throw(1);
     }
 
     static void _delRecursive(const FilePath& path) {
-        if ( path.isDir() ) {
+        // Don't follow symbolic links: delete the link, not what it points to.
+        error_code ec;
+        if ( filesystem::is_directory(filesystem::symlink_status(pathFromUTF8(path.path()), ec)) ) {
             path.forEachFile([](const FilePath& f) { f.delRecursive(); });
         }
         path.del();
     }
 
     bool FilePath::delRecursive() const {
-        if ( !exists() ) return false;
+        error_code ec;
+        if ( !filesystem::exists(filesystem::symlink_status(_path, ec)) ) return false;
         _delRecursive(*this);
         return true;
     }
 
-    void FilePath::copyTo(const string& to) const { filesystem::copy(_path, to, filesystem::copy_options::recursive); }
+    void FilePath::copyTo(const string& to) const {
+        error_code ec;
+        filesystem::copy(_path, pathFromUTF8(to), filesystem::copy_options::recursive, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+    }
 
     void FilePath::moveTo(const string& to) const {
+        auto       dest = pathFromUTF8(to);
         error_code ec;
-        if ( filesystem::exists(to) ) {
-            filesystem::permissions(to, filesystem::perms::owner_write, filesystem::perm_options::add, ec);
-            if ( ec ) { error::_throw(error::POSIX, to_errno(ec)); }
+#ifdef _MSC_VER
+        // Unlike on Unix, renaming onto an existing item doesn't replace a directory, nor a file
+        // with the read-only attribute. (A non-empty directory can't be removed, so the rename
+        // below will report the failure.)
+        if ( filesystem::exists(dest, ec) ) {
+            if ( filesystem::is_directory(dest, ec) ) {
+                filesystem::remove(dest, ec);
+            } else {
+                filesystem::permissions(dest, filesystem::perms::owner_write, filesystem::perm_options::add, ec);
+            }
         }
 
-#ifdef _MSC_VER
         // MoveFileEx(..., MOVEFILE_REPLACE_EXISTING), which std::filesystem::rename uses on Windows,
         // is known to intermittently fail with ERROR_ACCESS_DENIED on a file that was just created
         // and closed (observed on Windows Server 2022 CI runners). Retry a few times before giving up.
         constexpr int kMaxAttempts = 5;
         for ( int attempt = 1; attempt <= kMaxAttempts; ++attempt ) {
-            filesystem::rename(_path, to, ec);
+            ec.clear();
+            filesystem::rename(_path, dest, ec);
             if ( !ec || ec != errc::permission_denied || attempt == kMaxAttempts ) break;
             this_thread::sleep_for(chrono::milliseconds(50 * attempt));
         }
 #else
-        filesystem::rename(_path, to, ec);
+        filesystem::rename(_path, dest, ec);
 #endif
         if ( ec ) { error::_throw(error::POSIX, to_errno(ec)); }
     }
