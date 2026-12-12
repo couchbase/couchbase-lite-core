@@ -899,7 +899,7 @@ TEST_CASE("FilePath canonicalPath of relative path", "[FilePath]") {
     CHECK(std::filesystem::path(rel.canonicalPath()).is_absolute());
 #ifndef _MSC_VER
     // (Unlike realpath, Windows doesn't require the directory to exist.)
-    ExpectException(error::LiteCore, error::NotFound, [&] { FilePath("no_such_dir/file").canonicalPath(); });
+    ExpectException(error::LiteCore, error::NotFound, [&] { (void)FilePath("no_such_dir/file").canonicalPath(); });
 #endif
 }
 
