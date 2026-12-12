@@ -16,173 +16,127 @@
 #include "Error.hh"
 #include "StringUtil.hh"
 #include "PlatformIO.hh"
+#include "betterassert.hh"
 #include <sqlite3.h>  // for sqlite3_temp_directory
 #include <fcntl.h>
+#include <sys/stat.h>
+#ifdef _MSC_VER
+#    include <io.h>
+#endif
 #include <cerrno>
-#include <dirent.h>
 #include <cstdio>
+#include <chrono>
 #include <thread>
 #include <algorithm>
 #include <mutex>
-
-#ifndef _MSC_VER
-#    include <unistd.h>
-#    include <sys/stat.h>
-#    if __APPLE__
-#        include <copyfile.h>
-#        include <CoreFoundation/CoreFoundation.h>
-#    elif defined(__linux__)
-#        include "strlcat.h"
-#        include <sys/sendfile.h>
-#    endif
-#else
-#    include <atlbase.h>
-#    include <atlconv.h>
-#    include <WinBase.h>
-#    include <direct.h>
-#    include <io.h>
-#    include "strlcat.h"
-#    include "mkstemp.h"
-#    include "mkdtemp.h"
-#endif
+#include <random>
+#include <fstream>
+#include <system_error>
 
 using namespace std;
 using namespace fleece;
 using namespace litecore;
 
-#ifdef __linux__
-static int copyfile(const char* from, const char* to) {
-    int         read_fd, write_fd;
-    off_t       offset = 0;
-    struct stat stat_buf;
-    read_fd = open(from, O_RDONLY);
-    if ( read_fd < 0 ) { return read_fd; }
-
-    if ( fstat(read_fd, &stat_buf) < 0 ) {
-        int e = errno;
-        close(read_fd);
-        errno = e;
-        return -1;
-    }
-
-    write_fd = open(to, O_WRONLY | O_CREAT, stat_buf.st_mode);
-    if ( write_fd < 0 ) {
-        int e = errno;
-        close(read_fd);
-        errno = e;
-        return write_fd;
-    }
-
-    size_t  expected = stat_buf.st_size;
-    ssize_t bytes    = 0;
-    while ( bytes < expected ) {
-        expected -= bytes;
-        bytes = sendfile(write_fd, read_fd, &offset, expected);
-        if ( bytes < 0 ) {
-            int e = errno;
-            close(read_fd);
-            close(write_fd);
-            errno = e;
-            return -1;
-        } else if ( bytes == 0 ) {
-            // zero bytes are read. Do we want to try again? Well, let's consider it as an error
-            Warn("sys/sendfile makes no progress copying %s to %s and we bail out as failure.", from, to);
-            if ( close(read_fd) < 0 ) {
-                // take the first errno due to close.
-                int e = errno;
-                close(write_fd);
-                errno = e;
-            } else {
-                close(write_fd);
-            }
-            return -1;
-        }
-    }
-
-    if ( close(read_fd) < 0 ) {
-        int e = errno;
-        close(write_fd);
-        errno = e;
-        return -1;
-    }
-
-    if ( close(write_fd) < 0 ) { return -1; }
-
-    return 0;
-}
-#elif defined(_MSC_VER)
-typedef HRESULT(WINAPI* CopyFileFunc)(_In_ PCWSTR, _In_ PCWSTR, _In_opt_ COPYFILE2_EXTENDED_PARAMETERS*);
-
-static int copyfile(const char* from, const char* to) {
-    CA2WEX<256> wideFrom(from, CP_UTF8);
-    CA2WEX<256> wideTo(to, CP_UTF8);
-    int         err = CopyFile2(wideFrom, wideTo, nullptr);
-
-    if ( err != S_OK ) { return -1; }
-
-    return 0;
-}
-#endif
-
 namespace litecore {
 
+    static int to_errno(const std::error_code& ec) {
+        if ( ec.category() == std::generic_category() ) { return ec.value(); }
+
+        return ec.default_error_condition().value();
+    }
+
+    static std::string randomSuffix(size_t len = 12) {
+        static const char         kChars[] = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        thread_local std::mt19937 rng{std::random_device{}()};
+        std::uniform_int_distribution<size_t> dist(0, sizeof(kChars) - 2);
+        std::string                           s;
+        s.reserve(len);
+        for ( size_t i = 0; i < len; ++i ) s.push_back(kChars[dist(rng)]);
+        return s;
+    }
+
 #ifdef _MSC_VER
-    const string           FilePath::kSeparator = "\\";
-    static const char      kSeparatorChar       = '\\';
-    static const char      kBackupSeparatorChar = '/';
-    static const char      kQuotedSeparatorChar = ':';
-    static const char*     kCurrentDir          = ".\\";
-    typedef struct _stat64 lc_stat_t;
+    const string                 FilePath::kSeparator = "\\";
+    static const char            kSeparatorChar       = '\\';
+    static const char            kQuotedSeparatorChar = ':';
+    static constexpr const char* kCurrentDir          = ".";
+    typedef struct _stat64       lc_stat_t;
 #else
-    const string        FilePath::kSeparator = "/";
-    static const char   kSeparatorChar       = '/';
-    static const char   kBackupSeparatorChar = '\\';
-    static const char   kQuotedSeparatorChar = ':';
-    static const char*  kCurrentDir          = "./";
-    typedef struct stat lc_stat_t;
+    const string                 FilePath::kSeparator = "/";
+    static const char            kSeparatorChar       = '/';
+    static const char            kQuotedSeparatorChar = ':';
+    static constexpr const char* kCurrentDir          = ".";
+    typedef struct stat          lc_stat_t;
 #endif
 
-
-    static string& appendSeparatorTo(string& str) {
-        if ( str.empty() || str[str.size() - 1] != kSeparatorChar ) str += kSeparatorChar;
-        return str;
+    // std::filesystem::path treats '/' as a separator for parsing purposes on every platform,
+    // but it does not rewrite it to the native separator in the stored string. Many call sites
+    // in this codebase build directory paths with a literal trailing '/' regardless of platform,
+    // so trailing-separator trimming must recognize '/' as well as the native separator.
+    static bool endsWithSeparator(const string& pathStr) {
+        if ( pathStr.empty() ) return false;
+        char c = pathStr.back();
+#ifdef _MSC_VER
+        return c == '/' || c == kSeparatorChar;
+#else
+        return c == kSeparatorChar;
+#endif
     }
 
-    FilePath::FilePath(string&& dirName, string&& fileName) : _dir(std::move(dirName)), _file(std::move(fileName)) {
-        if ( _dir.empty() ) _dir = kCurrentDir;
-        else if ( _dir[_dir.size() - 1] == kBackupSeparatorChar )
-            _dir[_dir.size() - 1] = kSeparatorChar;
-        else
-            appendSeparatorTo(_dir);
+    // Remembers whether `path` had a trailing separator (i.e. denotes a directory), and removes it
+    // unless the path is a root, because otherwise it messes with the parentDir() logic. A root
+    // (such as "/" or "C:\") keeps its separator: "C:" alone means the current directory of drive C.
+    static void trimTrailingSeparator(filesystem::path& path, bool& dirIntent) {
+        auto pathStr = pathToUTF8(path);
+        dirIntent    = endsWithSeparator(pathStr);
+        if ( !dirIntent ) return;
+
+        auto root    = pathToUTF8(path.root_path());
+        bool trimmed = false;
+        while ( pathStr.size() > 1 && pathStr != root && endsWithSeparator(pathStr) ) {
+            pathStr.pop_back();
+            trimmed = true;
+        }
+        if ( trimmed ) path = pathFromUTF8(pathStr);
     }
 
-    FilePath::FilePath(string_view dir, string_view file) : FilePath(string(dir), string(file)) {}
+    FilePath::FilePath(std::filesystem::path&& path) : _path(std::move(path)) {
+        trimTrailingSeparator(_path, _dirIntent);
+    }
 
-    FilePath::FilePath(const char* dir, const char* file) : FilePath(string(dir), string(file)) {}
+    FilePath::FilePath(const std::filesystem::path& path) : _path(path) { trimTrailingSeparator(_path, _dirIntent); }
 
-    FilePath::FilePath() : _dir(kCurrentDir), _file() {}
+    FilePath::FilePath(const std::string& path) : FilePath(pathFromUTF8(path)) {}
+
+    FilePath::FilePath(std::string_view path) : FilePath(pathFromUTF8(path)) {}
+
+    FilePath::FilePath(const char* path) : FilePath(pathFromUTF8(path)) {}
+
+    FilePath::FilePath() : FilePath(filesystem::path(kCurrentDir)) { _dirIntent = true; }
+
+    FilePath FilePath::directory(const std::string& path) { return FilePath(path).asDirectory(); }
+
+    FilePath FilePath::asDirectory() const {
+        FilePath result(*this);
+        result._dirIntent = true;
+        return result;
+    }
+
+    FilePath::operator alloc_slice() const { return alloc_slice(pathToUTF8(_path)); }
 
     pair<string, string> FilePath::splitPath(string_view path) {
-        string dirname, basename;
-        auto   slash       = path.rfind(kSeparatorChar);
-        auto   backupSlash = path.rfind(kBackupSeparatorChar);
-        if ( slash == string::npos && backupSlash == string::npos ) { return {kCurrentDir, string(path)}; }
+        // A purely textual split, like FilePath itself: a trailing separator marks a directory.
+        FilePath fp(path);
+        if ( fp._dirIntent ) return {fp.path(), ""};
 
-        if ( slash == string::npos ) {
-            slash = backupSlash;
-        } else if ( backupSlash != string::npos ) {
-            slash = std::max(slash, backupSlash);
-        }
-
-        return {string(path.substr(0, slash + 1)), string(path.substr(slash + 1))};
+        filesystem::path fsPath = pathFromUTF8(path);
+        if ( !fsPath.has_parent_path() ) { return {kCurrentDir, string(path)}; }
+        return {pathToUTF8(fsPath.parent_path()), pathToUTF8(fsPath.filename())};
     }
 
     pair<string, string> FilePath::splitExtension(const string& file) {
-        auto dot       = file.rfind('.');
-        auto lastSlash = file.rfind(kSeparatorChar);
-        if ( dot == string::npos || (lastSlash != string::npos && dot < lastSlash) ) return {file, ""};
-        else
-            return {file.substr(0, dot), file.substr(dot)};
+        filesystem::path fsPath = pathFromUTF8(file);
+        return {pathToUTF8(fsPath.stem()), pathToUTF8(fsPath.extension())};
     }
 
     string FilePath::sanitizedFileName(string name) {
@@ -192,28 +146,16 @@ namespace litecore {
         return name;
     }
 
-    string FilePath::unextendedName() const { return splitExtension(fileOrDirName()).first; }
-
-    FilePath::operator alloc_slice() const {
-        auto        dirSize = _dir.size(), fileSize = _file.size();
-        alloc_slice result(dirSize + fileSize);
-        memcpy((void*)result.offset(0), _dir.data(), dirSize);
-        memcpy((void*)result.offset(dirSize), _file.data(), fileSize);
-        return result;
-    }
-
-    string FilePath::extension() const { return splitExtension(fileOrDirName()).second; }
-
-    static string addExtension(const string& name, const string& ext) {
-        return (ext[0] == '.') ? name + ext : name + "." + ext;
+    static filesystem::path addExtension(const filesystem::path& name, const string& ext) {
+        auto base = pathToUTF8(name.filename());
+        return pathFromUTF8((ext[0] == '.') ? base + ext : base + "." + ext);
     }
 
     FilePath FilePath::withExtension(const string& ext) const {
-        Assert(!isDir());
-        auto name = unextendedName();
-        if ( ext.empty() ) return {_dir, name};
+        auto name = pathFromUTF8(unextendedName());
+        if ( ext.empty() ) return filesystem::path(_path.parent_path()) / name;
         else
-            return {_dir, addExtension(name, ext)};
+            return filesystem::path(_path.parent_path()) / addExtension(name, ext);
     }
 
     FilePath FilePath::withExtensionIfNone(const string& ext) const {
@@ -223,63 +165,114 @@ namespace litecore {
     }
 
     FilePath FilePath::addingExtension(const string& ext) const {
-        Assert(!isDir());
         if ( ext.empty() ) return *this;
-        else
-            return {_dir, addExtension(_file, ext)};
+        return filesystem::path(_path.parent_path()) / addExtension(_path.filename(), ext);
     }
 
     FilePath FilePath::appendingToName(const std::string& suffix) const {
-        if ( isDir() )
-            // Cut off the trailing slash, it will get added back in the constructor
-            return {_dir.substr(0, _dir.size() - 1) + suffix, _file};
-        else
-            return {_dir, _file + suffix};
+        auto otherPath = _path;
+        otherPath += pathFromUTF8(suffix);
+        FilePath result(std::move(otherPath));
+        result._dirIntent = isDir();
+        return result;
+    }
+
+    string FilePath::dirName() const {
+        auto   d = isDir() ? _path : _path.parent_path();
+        string s = d.empty() ? string(kCurrentDir) : pathToUTF8(d);
+        if ( !endsWithSeparator(s) ) s += kSeparatorChar;
+        return s;
+    }
+
+    string FilePath::canonicalPath() const {
+#ifdef _MSC_VER
+        // Like GetFullPathName: makes the path absolute and removes "." and "..", but does not
+        // resolve links, and doesn't require the path to exist.
+        error_code ec;
+        auto       abs = filesystem::absolute(_path, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+        return pathToUTF8(abs.lexically_normal());
+#else
+        // (realpath, unlike std::filesystem::weakly_canonical, resolves ".." without needing to
+        // access the directory it removes.)
+        if ( char* canon = ::realpath(path().c_str(), nullptr) ) {
+            string canonStr(canon);
+            free(canon);
+            return canonStr;
+        }
+
+        if ( errno == ENOENT && !isDir() ) {
+            // A file that doesn't exist (yet) has the canonical path of its directory.
+            return pathToUTF8(pathFromUTF8(dir().canonicalPath()) / _path.filename());
+        }
+        error::_throwErrno();
+#endif
+    }
+
+    int64_t FilePath::dataSize() const {
+        error_code ec;
+        auto       size = filesystem::file_size(_path, ec);
+        if ( ec ) {
+            if ( to_errno(ec) == ENOENT ) return -1;
+            error::_throw(error::POSIX, to_errno(ec));
+        }
+        return fleece::narrow_cast<int64_t>(size);
+    }
+
+    time_t FilePath::lastModified() const {
+        error_code ec;
+        auto       t = filesystem::last_write_time(_path, ec);
+        if ( ec ) {
+            if ( to_errno(ec) == ENOENT ) return -1;
+            error::_throw(error::POSIX, to_errno(ec));
+        }
+        // file_time_type's clock has an unspecified epoch, so it can't be converted by counting ticks.
+        auto sysTime = chrono::time_point_cast<chrono::system_clock::duration>(
+                t - filesystem::file_time_type::clock::now() + chrono::system_clock::now());
+        return chrono::system_clock::to_time_t(sysTime);
+    }
+
+    // Appends `name` to `base`. A name that is absolute is taken to be relative to `base`, so a caller
+    // can't make a path escape from the directory it is joined to.
+    static filesystem::path joinPath(const filesystem::path& base, const string& name) {
+        return base / pathFromUTF8(name).relative_path();
     }
 
     FilePath FilePath::operator[](const string& name) const {
-        Assert(isDir());
+        assert_precondition(isDir());
         if ( name.empty() ) return *this;
-        else if ( name[name.size() - 1] == kSeparatorChar || name[name.size() - 1] == kBackupSeparatorChar )
-            return {_dir + name, ""};
-        else
-            return {_dir, name};
+        return FilePath(joinPath(_path, name));
     }
 
-    string FilePath::fileOrDirName() const {
-        if ( !isDir() ) return fileName();
-        // Remove the trailing separator from _dir:
-        auto path = _dir;
-        if ( path.size() <= 1 || path == kCurrentDir ) return "";
-        chomp(path, kSeparatorChar);
-        chomp(path, kBackupSeparatorChar);
-        // Now return the last component:
-        auto split = splitPath(path);
-        return split.second;
+    FilePath FilePath::fileNamed(const std::string& filename) const {
+        assert_precondition(isDir());
+        auto       retVal = joinPath(_path, filename);
+        error_code ec;
+        if ( filesystem::exists(retVal, ec) ) { assert_postcondition(!filesystem::is_directory(retVal, ec)); }
+        return FilePath(std::move(retVal));
     }
 
-    FilePath FilePath::fileNamed(const std::string& filename) const { return {_dir, filename}; }
-
-    FilePath FilePath::subdirectoryNamed(const std::string& dirname) const { return {_dir + dirname, ""}; }
+    FilePath FilePath::subdirectoryNamed(const std::string& dirname) const {
+        assert_precondition(isDir());
+        auto       retVal = joinPath(_path, dirname);
+        error_code ec;
+        if ( filesystem::exists(retVal, ec) ) { assert_postcondition(filesystem::is_directory(retVal, ec)); }
+        return FilePath(std::move(retVal)).asDirectory();
+    }
 
     FilePath FilePath::parentDir() const {
-        if ( !isDir() ) return dir();
+        auto parent = _path.parent_path();
+        if ( parent == _path ) {
+            return *this;  // root directory
+        }
+        if ( parent.empty() ) {
+            if ( _path == kCurrentDir ) { error::_throw(error::POSIX, EINVAL); }
 
-        auto p = path();
+            // relative path with no parent
+            return FilePath(filesystem::path(kCurrentDir)).asDirectory();
+        }
 
-        if ( p == kCurrentDir ) error::_throw(error::POSIX, EINVAL);
-#ifdef _MSC_VER
-        else if ( p.size() == 3 && p[1] == ':' && (p[2] == kSeparatorChar || p[2] == kBackupSeparatorChar) )
-            return *this;
-#else
-        else if ( p.size() == 1 && (p[0] == kSeparatorChar || p[0] == kBackupSeparatorChar) )
-            return *this;
-#endif
-
-        chomp(p, kSeparatorChar);
-        chomp(p, kBackupSeparatorChar);
-        auto parentDir = splitPath(p).first;
-        return {parentDir, ""};
+        return FilePath(std::move(parent)).asDirectory();
     }
 
     /* static */ FilePath FilePath::sharedTempDirectory(const string& location) {
@@ -288,137 +281,55 @@ namespace litecore {
 
         // Hardcode tmp name so that a new directory doesn't get created every time
         alternate = alternate.subdirectoryNamed(".cblite");
-        alternate.mkdir(0755);
+        (void)alternate.mkdir(0755);
         return alternate;
-    }
-
-    string FilePath::canonicalPath() const {
-#ifdef _MSC_VER
-        // Windows 10 has a new file path length limit of 32,767 chars (optionally)
-        const auto        wcanon  = (wchar_t*)malloc(sizeof(wchar_t) * 32768);
-        auto              pathVal = path();
-        const CA2WEX<256> wpath(pathVal.c_str(), CP_UTF8);
-        const DWORD       copied = GetFullPathNameW(wpath, 32768, wcanon, nullptr);
-        wcanon[copied]           = 0;
-        char* canon              = nullptr;
-        if ( copied == 0 ) {
-            const DWORD err = GetLastError();
-            if ( err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND ) {
-                _set_errno(ENOENT);
-            } else {
-                _set_errno(EBADF);
-            }
-        } else {
-            const CW2AEX<256> converted(wcanon, CP_UTF8);
-
-            // Arbitrarily large to account for unforseen whacky UTF-8 names (4 bytes per wide char)
-            canon = (char*)malloc(32767 * 4 + 1);
-            strcpy_s(canon, 32767 * 4 + 1, converted.m_psz);
-        }
-
-        free(wcanon);
-#else
-        char* canon = ::realpath(path().c_str(), nullptr);
-#endif
-
-        if ( !canon ) {
-            if ( errno == ENOENT && !isDir() ) {
-                string canonDir = dir().canonicalPath();
-                return appendSeparatorTo(canonDir) + _file;
-            } else {
-                error::_throwErrno();
-            }
-        }
-        string canonStr(canon);
-        free(canon);
-        return canonStr;
     }
 
 #pragma mark - ENUMERATION:
 
-    static bool is_dir(const struct dirent* entry, const string& basePath) {
-        bool isDir = false;
-#ifdef _DIRENT_HAVE_D_TYPE
-        if ( entry->d_type != DT_UNKNOWN && entry->d_type != DT_LNK ) {
-            isDir = (entry->d_type == DT_DIR);
-        } else
-#endif
-        {
-            lc_stat_t stbuf;
-            stat_u8((basePath + entry->d_name).c_str(), &stbuf);
-            isDir = S_ISDIR(stbuf.st_mode);
-        }
+    // Calls `fn` with the full path of each item in this path's directory whose name starts with `prefix`.
+    static void forEachEntry(const filesystem::path& dirPath, const string& prefix,
+                             function_ref<void(const FilePath&)> fn) {
+        // A bare filename has an empty parent, which can't be enumerated.
+        filesystem::path dir = dirPath.empty() ? filesystem::path(kCurrentDir) : dirPath;
 
-        return isDir;
+        error_code                     ec;
+        filesystem::directory_iterator it(dir, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
+        for ( filesystem::directory_iterator end; it != end; it.increment(ec) ) {
+            if ( ec ) break;
+            // The entry's path already includes `dir`, so it must not be joined to it again.
+            const auto& entryPath = it->path();
+            if ( !prefix.empty() && pathToUTF8(entryPath.filename()).find(prefix) != 0 ) continue;
+            fn(FilePath(entryPath));
+        }
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
     }
 
     void FilePath::forEachMatch(function_ref<void(const FilePath&)> fn) const {
-        auto dir = opendir(_dir.c_str());
-        if ( !dir ) error::_throwErrno();
-        try {
-            while ( true ) {
-                struct dirent* result = readdir(dir);
-                if ( !result ) break;
-                string name(result->d_name);
-                if ( _file.empty() || name.find(_file) == 0 ) {
-                    if ( is_dir(result, _dir) ) {
-                        if ( name == "." || name == ".." ) continue;
-                        fn(FilePath(_dir + name + '/', ""));
-                    } else {
-                        fn(FilePath(_dir, name));
-                    }
-                }
-            }
-        } catch ( ... ) {
-            closedir(dir);
-            throw;
-        }
-        closedir(dir);
+        if ( isDir() ) forEachEntry(_path, "", fn);
+        else
+            forEachEntry(_path.parent_path(), pathToUTF8(_path.filename()), fn);
     }
 
-    void FilePath::forEachFile(function_ref<void(const FilePath&)> fn) const { dir().forEachMatch(fn); }
+    void FilePath::forEachFile(function_ref<void(const FilePath&)> fn) const {
+        forEachEntry(isDir() ? _path : _path.parent_path(), "", fn);
+    }
 
 #pragma mark - OPERATIONS:
 
-    static inline void check(int result) {
-        if ( _usuallyFalse(result != 0) ) error::_throwErrno();
-    }
-
-    int64_t FilePath::dataSize() const {
-        lc_stat_t s;
-        if ( stat_u8(path().c_str(), &s) != 0 ) {
-            if ( errno == ENOENT ) return -1;
-            error::_throwErrno();
-        }
-        return s.st_size;
-    }
-
-    time_t FilePath::lastModified() const {
-        lc_stat_t s;
-        if ( stat_u8(path().c_str(), &s) != 0 ) {
-            if ( errno == ENOENT ) return -1;
-            error::_throwErrno();
-        }
-        return s.st_mtime;
-    }
-
-    bool FilePath::exists() const noexcept {
-        lc_stat_t s;
-        return stat_u8(path().c_str(), &s) == 0;
-    }
-
-    bool FilePath::existsAsDir() const noexcept {
-        lc_stat_t s;
-        return stat_u8(path().c_str(), &s) == 0 && S_ISDIR(s.st_mode);
-    }
-
     void FilePath::mustExistAsDir() const {
-        lc_stat_t s;
-        check(stat_u8(path().c_str(), &s));
-        if ( !S_ISDIR(s.st_mode) ) error::_throw(error::POSIX, ENOTDIR);
+        error_code ec;
+        auto       st = filesystem::status(_path, ec);
+        if ( filesystem::is_directory(st) ) return;
+        if ( ec && to_errno(ec) != ENOENT ) error::_throw(error::POSIX, to_errno(ec));
+        // Missing is not the same as not being a directory:
+        error::_throw(error::POSIX, filesystem::exists(st) ? ENOTDIR : ENOENT);
     }
 
     bool FilePath::mkdir(int mode) const {
+        // Not std::filesystem::create_directory: that would need the permissions to be set
+        // afterwards, bypassing the umask.
         if ( mkdir_u8(path().c_str(), mode) != 0 ) {
             if ( errno != EEXIST ) error::_throwErrno();
             return false;
@@ -426,124 +337,131 @@ namespace litecore {
         return true;
     }
 
-    static constexpr size_t kPathBufSize = 1024;  // MAXPATHLEN
-
-    static void makePathTemplate(const FilePath* fp, char* pathBuf) {
-        string      path     = fp->path();
-        const char* basePath = path.c_str();
-        Assert(strlen(basePath) + 6 < kPathBufSize - 1);
-        snprintf(pathBuf, kPathBufSize, "%sXXXXXX", basePath);
+    static string makePathTemplate(const FilePath* fp) {
+        string path = fp->path();
+        return path + randomSuffix();
     }
 
     FilePath FilePath::mkTempFile(FILE** outHandle) const {
-        char pathBuf[kPathBufSize];
-        makePathTemplate(this, pathBuf);
-        int fd = mkstemp(pathBuf);
-        if ( fd < 0 ) error::_throwErrno();
-        if ( outHandle ) {
-            *outHandle = fdopen(fd, "wb+");
-            if ( *outHandle == nullptr ) {
-                fdclose(fd);
+        for ( int attempt = 0; attempt < 100; ++attempt ) {
+            auto pathTemplate = makePathTemplate(this);
+            // Exclusive creation, owner-only access, like mkstemp. (_O_BINARY: blobs must be
+            // written verbatim, without LF -> CRLF translation.)
+#ifdef _MSC_VER
+            int fd = open_u8(pathTemplate.c_str(), _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+            int fd = open_u8(pathTemplate.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
+#endif
+            if ( fd < 0 ) {
+                if ( errno == EEXIST ) continue;
                 error::_throwErrno();
             }
-        } else {
-            fdclose(fd);
+
+            if ( outHandle ) {
+                *outHandle = fdopen(fd, "wb+");
+                if ( !*outHandle ) {
+                    int err = errno;
+                    fdclose(fd);
+                    error::_throw(error::POSIX, err);
+                }
+            } else {
+                fdclose(fd);
+            }
+
+            return FilePath(pathTemplate);
         }
 
-        return FilePath(pathBuf);
+        error::_throw(error::POSIX, EEXIST);
     }
 
     FilePath FilePath::mkTempDir() const {
-        char pathBuf[kPathBufSize];
-        makePathTemplate(this, pathBuf);
-        if ( mkdtemp(pathBuf) == nullptr ) error::_throwErrno();
+        for ( int attempt = 0; attempt < 100; ++attempt ) {
+            auto pathTemplate = makePathTemplate(this);
+            if ( mkdir_u8(pathTemplate.c_str(), 0700) == 0 ) return FilePath(pathTemplate).asDirectory();
+            if ( errno != EEXIST ) error::_throwErrno();
+        }
 
-        static const char separator[2] = {kSeparatorChar, (char)0};
-        strlcat(pathBuf, separator, sizeof(pathBuf));
-        return FilePath(pathBuf);
+        error::_throw(error::POSIX, EEXIST);
     }
 
     bool FilePath::del() const {
-        std::string pathStr  = path();
-        const char* pathCStr = pathStr.c_str();
+        error_code ec;
+        if ( filesystem::remove(_path, ec) ) return true;
 
-        auto result = isDir() ? rmdir_u8(pathCStr) : unlink_u8(pathCStr);
-        if ( result == 0 ) return true;
-
-        if ( errno == ENOENT ) return false;
+        int err = to_errno(ec);
+        if ( err == 0 || err == ENOENT ) return false;  // (remove returns false if there was nothing to remove)
 
 #ifdef _MSC_VER
-        if ( errno == EACCES ) {
+        if ( err == EACCES ) {
             setReadOnly(false);
-            result = isDir() ? rmdir_u8(pathCStr) : unlink_u8(pathCStr);
-            if ( result == 0 ) { return true; }
+            ec.clear();
+            if ( filesystem::remove(_path, ec) ) return true;
+            err = to_errno(ec);
+            if ( err == 0 || err == ENOENT ) return false;
         }
 #endif
 
-        error::_throwErrno("Couldn't delete file %s", pathCStr);
+        error(error::POSIX, err, "Couldn't delete file")._throw(1);
     }
 
     static void _delRecursive(const FilePath& path) {
-        if ( path.isDir() ) {
-#if 1
-            path.forEachFile([](const FilePath& f) { f.delRecursive(); });
-#else
-            vector<FilePath> children;
-            path.forEachFile([&](const FilePath& f) { children.push_back(f); });
-            for ( auto child : children ) child.delRecursive();
-#endif
+        // Don't follow symbolic links: delete the link, not what it points to.
+        error_code ec;
+        if ( filesystem::is_directory(filesystem::symlink_status(pathFromUTF8(path.path()), ec)) ) {
+            // (As a directory, so that if it is removed meanwhile, this fails instead of enumerating
+            // the directory that contained it.)
+            FilePath::directory(path.path()).forEachFile([](const FilePath& f) { f.delRecursive(); });
         }
         path.del();
     }
 
     bool FilePath::delRecursive() const {
-        if ( !exists() ) return false;
+        error_code ec;
+        if ( !filesystem::exists(filesystem::symlink_status(_path, ec)) ) return false;
         _delRecursive(*this);
         return true;
     }
 
     void FilePath::copyTo(const string& to) const {
-        std::string from        = path();
-        const char *fromPathStr = from.c_str(), *toPathStr = to.c_str();
-        int         result = 0;
-#if __APPLE__
-        copyfile_flags_t flags = COPYFILE_CLONE | COPYFILE_RECURSIVE;
-        result                 = copyfile(fromPathStr, toPathStr, nullptr, flags);
-#else
-        if ( isDir() ) {
-            FilePath toPath(to);
-            toPath.mkdir();
-            forEachFile([&toPath](const FilePath& f) { f.copyTo(toPath[f.fileOrDirName() + (f.isDir() ? "/" : "")]); });
-        } else {
-            result = copyfile(fromPathStr, toPathStr);
-        }
-#endif
-        if ( result != 0 ) { error::_throwErrno("Couldn't copy file from %s to %s", fromPathStr, toPathStr); }
+        error_code ec;
+        filesystem::copy(_path, pathFromUTF8(to),
+                         filesystem::copy_options::recursive | filesystem::copy_options::overwrite_existing, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
     }
 
     void FilePath::moveTo(const string& to) const {
-        int result = rename_u8(path().c_str(), to.c_str());
+        auto       dest = pathFromUTF8(to);
+        error_code ec;
 #ifdef _MSC_VER
-        // While unix will automatically overwrite the target,
-        // Windows will not
-        int loopCount = 0;
-        while ( result != 0 && errno == EEXIST ) {
-            if ( loopCount++ == 10 ) {
-                WarnError("Unable to move blob after 10 attempts, giving up...");
-                error::_throw(error::POSIX, EEXIST);
-            }
+        // MoveFileEx(..., MOVEFILE_REPLACE_EXISTING), which std::filesystem::rename uses on Windows,
+        // is known to intermittently fail with ERROR_ACCESS_DENIED on a file that was just created
+        // and closed (observed on Windows Server 2022 CI runners), so retry a few times.
+        // It also fails if the destination is a directory or a read-only file. Only when it has failed,
+        // and the source exists, clear the way: remove an empty destination directory, or make the
+        // destination file writable. (A non-empty directory can't be removed, so the rename will
+        // report the failure.)
+        constexpr int kMaxAttempts = 5;
+        for ( int attempt = 1; attempt <= kMaxAttempts; ++attempt ) {
+            ec.clear();
+            filesystem::rename(_path, dest, ec);
+            if ( !ec || attempt == kMaxAttempts ) break;
+            if ( ec != errc::permission_denied && ec != errc::file_exists ) break;
 
-            check(chmod_u8(to.c_str(), 0600));
-            if ( (FilePath(to).isDir()) ) {
-                check(rmdir_u8(to.c_str()));
-            } else {
-                check(unlink_u8(to.c_str()));
+            error_code ec2;
+            if ( filesystem::exists(_path, ec2) && filesystem::exists(dest, ec2)
+                 && !filesystem::equivalent(_path, dest, ec2) ) {
+                if ( filesystem::is_directory(dest, ec2) ) {
+                    filesystem::remove(dest, ec2);
+                } else {
+                    filesystem::permissions(dest, filesystem::perms::owner_write, filesystem::perm_options::add, ec2);
+                }
             }
-
-            result = rename_u8(path().c_str(), to.c_str());
+            this_thread::sleep_for(chrono::milliseconds(50 * attempt));
         }
+#else
+        filesystem::rename(_path, dest, ec);
 #endif
-        check(result);
+        if ( ec ) { error::_throw(error::POSIX, to_errno(ec)); }
     }
 
     void FilePath::moveToReplacingDir(const FilePath& to, bool asyncCleanup) const {
@@ -561,7 +479,7 @@ namespace litecore {
         // Move the old item aside, to be deleted later:
         auto     parent = to.parentDir().path();
         FilePath trashDir(FilePath::sharedTempDirectory(parent)["CBL_Obsolete-"].mkTempDir());
-        FilePath trashPath(std::string(trashDir), to.fileOrDirName());
+        FilePath trashPath = trashDir[to.fileOrDirName()];
         to.moveTo(trashPath);
 
         try {
@@ -584,7 +502,13 @@ namespace litecore {
         }
     }
 
-    void FilePath::setReadOnly(bool readOnly) const { chmod_u8(path().c_str(), (readOnly ? 0400 : 0600)); }
+    void FilePath::setReadOnly(bool readOnly) const {
+        filesystem::perms p = readOnly ? filesystem::perms::owner_read
+                                       : (filesystem::perms::owner_read | filesystem::perms::owner_write);
+        error_code        ec;
+        filesystem::permissions(_path, p, ec);
+        if ( ec ) { error::_throw(error::POSIX, to_errno(ec)); }
+    }
 
 
 }  // namespace litecore

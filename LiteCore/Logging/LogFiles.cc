@@ -130,7 +130,9 @@ namespace litecore {
         }
 
         void purgeOldLogs() {
-            FilePath logDir(_options.directory, "");
+            // As a directory, so that if it is removed after this check, enumerating it fails instead
+            // of enumerating (and purging) the directory that contained it.
+            FilePath logDir = FilePath::directory(_options.directory);
             if ( !logDir.existsAsDir() ) { return; }
 
             multimap<time_t, FilePath> logFiles;
