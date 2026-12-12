@@ -94,7 +94,7 @@ namespace litecore {
         [[nodiscard]] std::string path() const { return pathToUTF8(_path); }
 
         /** Returns a canonical standard form of the path: absolute, with `.` and `..` resolved and,
-            except on Windows, symbolic links resolved. The path need not exist. */
+            except on Windows, symbolic links resolved. A directory must exist, but a file need not. */
         [[nodiscard]] std::string canonicalPath() const;
 
         explicit operator std::string() const { return path(); }

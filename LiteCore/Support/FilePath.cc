@@ -183,18 +183,27 @@ namespace litecore {
     }
 
     string FilePath::canonicalPath() const {
-        error_code ec;
-        auto       abs = filesystem::absolute(_path, ec);
-        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
 #ifdef _MSC_VER
         // Like GetFullPathName: makes the path absolute and removes "." and "..", but does not
         // resolve links, and doesn't require the path to exist.
+        error_code ec;
+        auto       abs = filesystem::absolute(_path, ec);
+        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
         return pathToUTF8(abs.lexically_normal());
 #else
-        // Like realpath, except that the path (or its tail) does not have to exist.
-        auto canon = filesystem::weakly_canonical(abs, ec);
-        if ( ec ) error::_throw(error::POSIX, to_errno(ec));
-        return pathToUTF8(canon);
+        // (realpath, unlike std::filesystem::weakly_canonical, resolves ".." without needing to
+        // access the directory it removes.)
+        if ( char* canon = ::realpath(path().c_str(), nullptr) ) {
+            string canonStr(canon);
+            free(canon);
+            return canonStr;
+        }
+
+        if ( errno == ENOENT && !isDir() ) {
+            // A file that doesn't exist (yet) has the canonical path of its directory.
+            return pathToUTF8(pathFromUTF8(dir().canonicalPath()) / _path.filename());
+        }
+        error::_throwErrno();
 #endif
     }
 
