@@ -156,13 +156,10 @@ namespace litecore {
         void mustExistAsDir() const;
 
         /** Returns the size of the file in bytes, or -1 if the file does not exist. */
-        [[nodiscard]] int64_t dataSize() const {
-            std::error_code ec;
-            auto            size = std::filesystem::file_size(_path, ec);
-            return ec ? -1 : fleece::narrow_cast<int64_t>(size);
-        }
+        [[nodiscard]] int64_t dataSize() const;
 
-        /** Returns the date at which this file was last modified, or -1 if the file does not exist */
+        /** Returns the date at which this file was last modified, or -1 if the file does not exist.
+            Other errors, such as lack of permission, throw. */
         [[nodiscard]] time_t lastModified() const;
 
         /**

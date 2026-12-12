@@ -72,8 +72,8 @@ void C4Database::enableExtension(slice name, slice path) {
 
 static FilePath dbPath(slice name, slice parentDir) {
     if ( name.size == 0 || parentDir.size == 0 ) C4Error::raise(LiteCoreDomain, kC4ErrorInvalidParameter);
-    return FilePath(pathFromUTF8(parentDir.asString()) / pathFromUTF8(name.asString()))
-            .addingExtension(kC4DatabaseFilenameExtension);
+    // (A name with a root, like "/elsewhere/db", is placed inside parentDir, not in the root.)
+    return FilePath::directory(parentDir.asString())[name.asString()].addingExtension(kC4DatabaseFilenameExtension);
 }
 
 static void ensureConfigDirExists(const C4DatabaseConfig2& config) {
@@ -101,7 +101,7 @@ static C4DatabaseConfig newToOldConfig(const C4DatabaseConfig2& config2) {
 
 /*static*/ bool C4Database::deleteAtPath(slice dbPath) {
     // Find the db file in the bundle:
-    FilePath bundle(dbPath.asString());
+    FilePath bundle = FilePath::directory(dbPath.asString());
     if ( bundle.exists() ) {
         try {
             C4StorageEngine storageEngine = nullptr;
@@ -145,14 +145,14 @@ constexpr const char* kInvalidDbNameMsgTemplate =
 /*static*/ Retained<C4Database> C4Database::openAtPath(slice path, C4DatabaseFlags flags, const C4EncryptionKey* key) {
     C4DatabaseConfig config = {flags};
     if ( key ) config.encryptionKey = *key;
-    return DatabaseImpl::open(FilePath(path.asString()), config);
+    return DatabaseImpl::open(FilePath::directory(path.asString()), config);
 }
 
 /*static*/ void C4Database::copyNamed(slice sourcePath, slice destinationName, const Config& config) {
     if ( !isValidDbName(destinationName) ) { Warn(kInvalidDbNameMsgTemplate, destinationName.asString().c_str()); }
 
     ensureConfigDirExists(config);
-    FilePath         from(sourcePath.asString());
+    FilePath         from      = FilePath::directory(sourcePath.asString());
     FilePath         to        = dbPath(destinationName, config.parentDirectory);
     C4DatabaseConfig oldConfig = newToOldConfig(config);
     CopyPrebuiltDB(from, to, &oldConfig);

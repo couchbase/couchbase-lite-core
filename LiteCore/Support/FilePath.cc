@@ -172,7 +172,9 @@ namespace litecore {
     FilePath FilePath::appendingToName(const std::string& suffix) const {
         auto otherPath = _path;
         otherPath += pathFromUTF8(suffix);
-        return FilePath(std::move(otherPath));
+        FilePath result(std::move(otherPath));
+        result._dirIntent = isDir();
+        return result;
     }
 
     string FilePath::dirName() const {
@@ -207,25 +209,44 @@ namespace litecore {
 #endif
     }
 
+    int64_t FilePath::dataSize() const {
+        error_code ec;
+        auto       size = filesystem::file_size(_path, ec);
+        if ( ec ) {
+            if ( to_errno(ec) == ENOENT ) return -1;
+            error::_throw(error::POSIX, to_errno(ec));
+        }
+        return fleece::narrow_cast<int64_t>(size);
+    }
+
     time_t FilePath::lastModified() const {
         error_code ec;
         auto       t = filesystem::last_write_time(_path, ec);
-        if ( ec ) return -1;
+        if ( ec ) {
+            if ( to_errno(ec) == ENOENT ) return -1;
+            error::_throw(error::POSIX, to_errno(ec));
+        }
         // file_time_type's clock has an unspecified epoch, so it can't be converted by counting ticks.
         auto sysTime = chrono::time_point_cast<chrono::system_clock::duration>(
                 t - filesystem::file_time_type::clock::now() + chrono::system_clock::now());
         return chrono::system_clock::to_time_t(sysTime);
     }
 
+    // Appends `name` to `base`. A name that is absolute is taken to be relative to `base`, so a caller
+    // can't make a path escape from the directory it is joined to.
+    static filesystem::path joinPath(const filesystem::path& base, const string& name) {
+        return base / pathFromUTF8(name).relative_path();
+    }
+
     FilePath FilePath::operator[](const string& name) const {
         assert_precondition(isDir());
         if ( name.empty() ) return *this;
-        return FilePath(_path / pathFromUTF8(name));
+        return FilePath(joinPath(_path, name));
     }
 
     FilePath FilePath::fileNamed(const std::string& filename) const {
         assert_precondition(isDir());
-        auto       retVal = _path / pathFromUTF8(filename);
+        auto       retVal = joinPath(_path, filename);
         error_code ec;
         if ( filesystem::exists(retVal, ec) ) { assert_postcondition(!filesystem::is_directory(retVal, ec)); }
         return FilePath(std::move(retVal));
@@ -233,7 +254,7 @@ namespace litecore {
 
     FilePath FilePath::subdirectoryNamed(const std::string& dirname) const {
         assert_precondition(isDir());
-        auto       retVal = _path / pathFromUTF8(dirname);
+        auto       retVal = joinPath(_path, dirname);
         error_code ec;
         if ( filesystem::exists(retVal, ec) ) { assert_postcondition(filesystem::is_directory(retVal, ec)); }
         return FilePath(std::move(retVal)).asDirectory();
@@ -401,7 +422,8 @@ namespace litecore {
 
     void FilePath::copyTo(const string& to) const {
         error_code ec;
-        filesystem::copy(_path, pathFromUTF8(to), filesystem::copy_options::recursive, ec);
+        filesystem::copy(_path, pathFromUTF8(to),
+                         filesystem::copy_options::recursive | filesystem::copy_options::overwrite_existing, ec);
         if ( ec ) error::_throw(error::POSIX, to_errno(ec));
     }
 
@@ -409,25 +431,29 @@ namespace litecore {
         auto       dest = pathFromUTF8(to);
         error_code ec;
 #ifdef _MSC_VER
-        // Unlike on Unix, renaming onto an existing item doesn't replace a directory, nor a file
-        // with the read-only attribute. (A non-empty directory can't be removed, so the rename
-        // below will report the failure.)
-        if ( filesystem::exists(dest, ec) ) {
-            if ( filesystem::is_directory(dest, ec) ) {
-                filesystem::remove(dest, ec);
-            } else {
-                filesystem::permissions(dest, filesystem::perms::owner_write, filesystem::perm_options::add, ec);
-            }
-        }
-
         // MoveFileEx(..., MOVEFILE_REPLACE_EXISTING), which std::filesystem::rename uses on Windows,
         // is known to intermittently fail with ERROR_ACCESS_DENIED on a file that was just created
-        // and closed (observed on Windows Server 2022 CI runners). Retry a few times before giving up.
+        // and closed (observed on Windows Server 2022 CI runners), so retry a few times.
+        // It also fails if the destination is a directory or a read-only file. Only when it has failed,
+        // and the source exists, clear the way: remove an empty destination directory, or make the
+        // destination file writable. (A non-empty directory can't be removed, so the rename will
+        // report the failure.)
         constexpr int kMaxAttempts = 5;
         for ( int attempt = 1; attempt <= kMaxAttempts; ++attempt ) {
             ec.clear();
             filesystem::rename(_path, dest, ec);
-            if ( !ec || ec != errc::permission_denied || attempt == kMaxAttempts ) break;
+            if ( !ec || attempt == kMaxAttempts ) break;
+            if ( ec != errc::permission_denied && ec != errc::file_exists ) break;
+
+            error_code ec2;
+            if ( filesystem::exists(_path, ec2) && filesystem::exists(dest, ec2)
+                 && !filesystem::equivalent(_path, dest, ec2) ) {
+                if ( filesystem::is_directory(dest, ec2) ) {
+                    filesystem::remove(dest, ec2);
+                } else {
+                    filesystem::permissions(dest, filesystem::perms::owner_write, filesystem::perm_options::add, ec2);
+                }
+            }
             this_thread::sleep_for(chrono::milliseconds(50 * attempt));
         }
 #else

@@ -745,6 +745,15 @@ TEST_CASE("FilePath directory intent", "[FilePath]") {
     CHECK(missing.isDir());
     ExpectException(error::LiteCore, error::NotFound, [&] { missing.forEachFile([](const FilePath&) {}); });
 
+    // A name with a root is placed inside the directory, not in the root:
+    CHECK(base[FilePath::kSeparator + "elsewhere" + FilePath::kSeparator + "victim"].path().find(base.path()) == 0);
+
+    // Appending to a directory's name keeps it a directory:
+    FilePath sibling = notYet.appendingToName("_copy");
+    CHECK(!sibling.exists());
+    CHECK(sibling.isDir());
+    CHECK(sibling.subdirectoryNamed("child").isDir());
+
     // dirName() is the whole directory path, with a trailing separator:
     FilePath file = base["db.sqlite3"];
     CHECK(file.dirName() == base.path() + FilePath::kSeparator);
@@ -797,6 +806,12 @@ TEST_CASE("FilePath temp files", "[FilePath]") {
     REQUIRE(::stat(td.path().c_str(), &st) == 0);
     CHECK((st.st_mode & 0777) == 0700);
 #endif
+
+    // Copying onto an existing file replaces it:
+    FilePath copy = base["copy.txt"];
+    t2.copyTo(copy);
+    t2.copyTo(copy);
+    CHECK(copy.exists());
 
     // Moving onto an existing file replaces it:
     t1.moveTo(t2);
@@ -878,8 +893,14 @@ TEST_CASE("FilePath splitPath", "[FilePath]") {
 }
 
 TEST_CASE("FilePath canonicalPath of relative path", "[FilePath]") {
-    FilePath rel("does_not_exist_yet/file");
+    // A file that doesn't exist yet, in a directory that does:
+    FilePath rel("does_not_exist_yet");
+    CHECK(!rel.exists());
     CHECK(std::filesystem::path(rel.canonicalPath()).is_absolute());
+#ifndef _MSC_VER
+    // (Unlike realpath, Windows doesn't require the directory to exist.)
+    ExpectException(error::LiteCore, error::NotFound, [&] { FilePath("no_such_dir/file").canonicalPath(); });
+#endif
 }
 
 #pragma mark - ENCRYPTION:
