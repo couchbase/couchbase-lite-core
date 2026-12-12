@@ -408,7 +408,9 @@ namespace litecore {
         // Don't follow symbolic links: delete the link, not what it points to.
         error_code ec;
         if ( filesystem::is_directory(filesystem::symlink_status(pathFromUTF8(path.path()), ec)) ) {
-            path.forEachFile([](const FilePath& f) { f.delRecursive(); });
+            // (As a directory, so that if it is removed meanwhile, this fails instead of enumerating
+            // the directory that contained it.)
+            FilePath::directory(path.path()).forEachFile([](const FilePath& f) { f.delRecursive(); });
         }
         path.del();
     }
