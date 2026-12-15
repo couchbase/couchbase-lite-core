@@ -17,6 +17,9 @@
 //
 
 #include "mbedSnippets.hh"
+#include "mbedtls/pk.h"
+#include "mbedtls/psa_util.h"
+#include "psa/crypto.h"
 #include <cstring>
 
 namespace litecore::crypto {
@@ -119,44 +122,22 @@ namespace litecore::crypto {
     }
 
     /*
-     * Check the signature of a certificate by its parent
+     * Check the signature of a certificate by its parent.
+     * (mbedTLS 4.x does this with the same steps, but as a private function.)
      */
-    int x509_crt_check_signature(const mbedtls_x509_crt* child, mbedtls_x509_crt* parent,
-                                 mbedtls_x509_crt_restart_ctx* rs_ctx) {
-        unsigned char hash[MBEDTLS_MD_MAX_SIZE];
+    int x509_crt_check_signature(const mbedtls_x509_crt* child, mbedtls_x509_crt* parent) {
+        unsigned char hash[PSA_HASH_MAX_SIZE];
         size_t        hash_len;
-#if !defined(MBEDTLS_USE_PSA_CRYPTO)
-        const mbedtls_md_info_t* md_info;
-        md_info  = mbedtls_md_info_from_type(child->private_sig_md);
-        hash_len = mbedtls_md_get_size(md_info);
 
         /* Note: hash errors can happen only after an internal error */
-        if ( mbedtls_md(md_info, child->tbs.p, child->tbs.len, hash) != 0 ) return (-1);
-#else
-        psa_hash_operation_t hash_operation = PSA_HASH_OPERATION_INIT;
-        psa_algorithm_t      hash_alg       = mbedtls_psa_translate_md(child->sig_md);
-
-        if ( psa_hash_setup(&hash_operation, hash_alg) != PSA_SUCCESS ) return (-1);
-
-        if ( psa_hash_update(&hash_operation, child->tbs.p, child->tbs.len) != PSA_SUCCESS ) { return (-1); }
-
-        if ( psa_hash_finish(&hash_operation, hash, sizeof(hash), &hash_len) != PSA_SUCCESS ) { return (-1); }
-#endif /* MBEDTLS_USE_PSA_CRYPTO */
-        /* Skip expensive computation on obvious mismatch */
-        if ( !mbedtls_pk_can_do(&parent->pk, child->private_sig_pk) ) return (-1);
-
-#if defined(MBEDTLS_ECDSA_C) && defined(MBEDTLS_ECP_RESTARTABLE)
-        if ( rs_ctx != NULL && child->sig_pk == MBEDTLS_PK_ECDSA ) {
-            return (mbedtls_pk_verify_restartable(&parent->pk, child->sig_md, hash, hash_len, child->sig.p,
-                                                  child->sig.len, &rs_ctx->pk));
+        if ( psa_hash_compute(mbedtls_md_psa_alg_from_type(child->private_sig_md), child->tbs.p, child->tbs.len, hash,
+                              sizeof(hash), &hash_len)
+             != PSA_SUCCESS ) {
+            return (-1);
         }
-#else
-        (void)rs_ctx;
-#endif
 
-        return (mbedtls_pk_verify_ext(child->private_sig_pk, child->private_sig_opts, &parent->pk,
-                                      child->private_sig_md, hash, hash_len, child->private_sig.p,
-                                      child->private_sig.len));
+        return (mbedtls_pk_verify_ext(child->private_sig_pk, &parent->pk, child->private_sig_md, hash, hash_len,
+                                      child->private_sig.p, child->private_sig.len));
     }
 
 }  // namespace litecore::crypto

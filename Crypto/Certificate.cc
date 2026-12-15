@@ -25,7 +25,7 @@
 #pragma clang diagnostic ignored "-Wdocumentation-deprecated-sync"
 #pragma clang diagnostic ignored "-Wzero-as-null-pointer-constant"
 #include "mbedtls/asn1write.h"
-#include "mbedtls/ctr_drbg.h"
+#include "psa/crypto.h"
 #include "mbedtls/md.h"
 #include "mbedtls/oid.h"
 #include "mbedtls/platform.h"
@@ -190,6 +190,7 @@ namespace litecore::crypto {
     Cert::Cert(Cert* prev, mbedtls_x509_crt* crt) : _cert(crt), _prev(prev) {}
 
     Cert::Cert(slice data) : _cert((mbedtls_x509_crt*)mbedtls_calloc(1, sizeof(mbedtls_x509_crt))) {
+        initCrypto();
         mbedtls_x509_crt_init(_cert);
         parsePEMorDER(data, "certificate", context(), &mbedtls_x509_crt_parse);
     }
@@ -228,6 +229,24 @@ namespace litecore::crypto {
         return keyUsage;
     }
 
+    // Converts a decimal number to big-endian bytes, as needed for a certificate serial number.
+    // (mbedTLS 4.x no longer has a public bignum API to do this.)
+    static vector<uint8_t> serialFromDecimal(const string& decimal) {
+        vector<uint8_t> bytes{0};
+        for ( char c : decimal ) {
+            if ( c < '0' || c > '9' ) error::_throw(error::InvalidParameter, "Invalid certificate serial number");
+            unsigned carry = unsigned(c - '0');
+            for ( auto i = bytes.rbegin(); i != bytes.rend(); ++i ) {
+                unsigned v = unsigned(*i) * 10 + carry;
+                *i         = uint8_t(v & 0xFF);
+                carry      = v >> 8;
+            }
+            if ( carry != 0 ) bytes.insert(bytes.begin(), uint8_t(carry));
+        }
+        if ( bytes[0] & 0x80 ) bytes.insert(bytes.begin(), 0);  // keep it a positive INTEGER
+        return bytes;
+    }
+
     alloc_slice Cert::create(const SubjectParameters& subjectParams, PublicKey* subjectKey NONNULL,
                              const IssuerParameters& issuerParams, PrivateKey* issuerKeyPair NONNULL,
                              Cert* issuerCert) {
@@ -235,7 +254,7 @@ namespace litecore::crypto {
             alloc_slice         issuerKeyData = issuerKeyPair->publicKeyData();
             Retained<PublicKey> issuerPublicKey;
             if ( issuerCert ) {
-                if ( !issuerCert->_cert->private_ca_istrue )
+                if ( !mbedtls_x509_crt_get_ca_istrue(issuerCert->_cert) )
                     error::_throw(error::InvalidParameter, "Issuer cert must be a CA");
                 issuerPublicKey = issuerCert->subjectPublicKey();
             } else {
@@ -246,14 +265,9 @@ namespace litecore::crypto {
         }
 
         mbedtls_x509write_cert crt;
-        mbedtls_mpi            serial;
 
         mbedtls_x509write_crt_init(&crt);
-        mbedtls_mpi_init(&serial);
-        DEFER {
-            mbedtls_x509write_crt_free(&crt);
-            mbedtls_mpi_free(&serial);
-        };
+        DEFER { mbedtls_x509write_crt_free(&crt); };
 
         string subjectName(subjectParams.subjectName);
         string issuerName = issuerCert ? string(issuerCert->subjectName()) : string(subjectParams.subjectName);
@@ -283,23 +297,13 @@ namespace litecore::crypto {
                                                     (const uint8_t*)ext.buf, ext.size));
         }
 
-        TRY(mbedtls_mpi_read_string(&serial, 10, string(issuerParams.serial).c_str()));
-        TRY(mbedtls_x509write_crt_set_serial(&crt, &serial));
+        auto serial = serialFromDecimal(string(issuerParams.serial));
+        TRY(mbedtls_x509write_crt_set_serial_raw(&crt, serial.data(), serial.size()));
 
         if ( issuerParams.add_basic_constraints )
             TRY(mbedtls_x509write_crt_set_basic_constraints(&crt, issuerParams.is_ca, issuerParams.max_pathlen));
         if ( issuerParams.add_subject_identifier ) TRY(mbedtls_x509write_crt_set_subject_key_identifier(&crt));
-        if ( issuerParams.add_authority_identifier ) {
-            auto                originalIssuer = crt.private_issuer_key;
-            Retained<PublicKey> tempKey;
-            if ( mbedtls_pk_get_type(issuerKeyPair->context()) == MBEDTLS_PK_RSA_ALT ) {
-                // Workaround for https://github.com/ARMmbed/mbedtls/issues/2768
-                tempKey                = issuerKeyPair->publicKey();
-                crt.private_issuer_key = tempKey->context();
-            }
-            TRY(mbedtls_x509write_crt_set_authority_key_identifier(&crt));
-            crt.private_issuer_key = originalIssuer;
-        }
+        if ( issuerParams.add_authority_identifier ) { TRY(mbedtls_x509write_crt_set_authority_key_identifier(&crt)); }
 
         unsigned key_usage = subjectParams.keyUsage;
         if ( subjectParams.nsCertType != 0 ) {
@@ -310,9 +314,7 @@ namespace litecore::crypto {
         if ( key_usage != 0 ) TRY(mbedtls_x509write_crt_set_key_usage(&crt, key_usage));
 
         // Finally, sign and encode the certificate:
-        return allocDER(4096, [&](uint8_t* data, size_t size) {
-            return mbedtls_x509write_crt_der(&crt, data, size, mbedtls_ctr_drbg_random, RandomNumberContext());
-        });
+        return allocDER(4096, [&](uint8_t* data, size_t size) { return mbedtls_x509write_crt_der(&crt, data, size); });
     }
 
     slice Cert::derData() { return {_cert->raw.p, _cert->raw.len}; }
@@ -369,7 +371,7 @@ namespace litecore::crypto {
 
     bool Cert::isSignedBy(Cert* issuer) {
         return x509_name_cmp(&_cert->issuer, &issuer->_cert->subject) == 0
-               && x509_crt_check_signature(_cert, issuer->_cert, nullptr) == 0;
+               && x509_crt_check_signature(_cert, issuer->_cert) == 0;
     }
 
     bool Cert::hasChain() {
@@ -445,7 +447,10 @@ namespace litecore::crypto {
     // mbedTLS type and function names ("_crt_" --> "_csr_")
 
 
-    CertSigningRequest::CertSigningRequest() : _csr(new mbedtls_x509_csr) { mbedtls_x509_csr_init(_csr.get()); }
+    CertSigningRequest::CertSigningRequest() : _csr(new mbedtls_x509_csr) {
+        initCrypto();  // parsing a public key needs PSA Crypto
+        mbedtls_x509_csr_init(_csr.get());
+    }
 
     CertSigningRequest::CertSigningRequest(slice data) : CertSigningRequest() {
         parsePEMorDER(data, "certificate request", context(), &mbedtls_x509_csr_parse);
@@ -485,9 +490,7 @@ namespace litecore::crypto {
         if ( key_usage != 0 ) TRY(mbedtls_x509write_csr_set_key_usage(&csr, uint8_t(key_usage)));
 
         // Finally, encode the request:
-        return allocDER(4096, [&](uint8_t* data, size_t size) {
-            return mbedtls_x509write_csr_der(&csr, data, size, mbedtls_ctr_drbg_random, RandomNumberContext());
-        });
+        return allocDER(4096, [&](uint8_t* data, size_t size) { return mbedtls_x509write_csr_der(&csr, data, size); });
     }
 
     CertSigningRequest::~CertSigningRequest() { mbedtls_x509_csr_free(_csr.get()); }
@@ -525,8 +528,7 @@ namespace litecore::crypto {
 
     Identity::Identity(Cert* cert_, PrivateKey* key_) : cert(cert_), privateKey(key_) {
         // Make sure the private and public keys match:
-        if ( int err = mbedtls_pk_check_pair(cert->subjectPublicKey()->context(), privateKey->context(),
-                                             mbedtls_ctr_drbg_random, RandomNumberContext()) ) {
+        if ( int err = mbedtls_pk_check_pair(cert->subjectPublicKey()->context(), privateKey->context()) ) {
             throwMbedTLSError(err);
         }
     }
