@@ -42,6 +42,7 @@ static_assert(static_cast<int>(kC4SignatureDigestSHA512) == static_cast<int>(MBE
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdocumentation"
 #include "mbedtls/pk.h"  // IWYU pragma: keep
+#include "psa/crypto.h"
 #pragma clang diagnostic pop
 
 using namespace std;
@@ -390,7 +391,7 @@ namespace litecore {
             if ( !_callbacks.sign(_externalKey, C4SignatureDigestAlgorithm(digestAlgorithm), inputData,
                                   outSignature) ) {
                 WarnError("C4ExternalKey sign callback failed!");
-                return MBEDTLS_ERR_RSA_PRIVATE_FAILED;
+                return PSA_ERROR_GENERIC_ERROR;
             }
             return 0;
         }

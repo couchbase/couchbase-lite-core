@@ -129,6 +129,8 @@ typedef struct C4ExternalKeyCallbacks {
         @return  True on success, false on failure. */
     bool (*publicKeyData)(void* externalKey, void* output, size_t outputMaxLen, size_t* outputLen);
     /** Decrypts data using the private key.
+        @note  No longer called: TLS no longer uses RSA key exchange, so the private key is only
+               used for signing. This may be NULL; it is kept for source compatibility.
         @param externalKey  The client-provided key token given to c4keypair_fromExternal.
         @param input  The encrypted data (size is always equal to the key size.)
         @param output  Where to write the decrypted data.
