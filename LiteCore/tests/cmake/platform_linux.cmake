@@ -12,6 +12,8 @@ function(setup_build)
     target_include_directories(
         CppTests PRIVATE
         ${TOP}vendor/mbedtls/include
+        ${TOP}vendor/mbedtls/tf-psa-crypto/include
+        ${TOP}vendor/mbedtls/tf-psa-crypto/drivers/builtin/include
         ${TOP}LiteCore/Unix
     )
 

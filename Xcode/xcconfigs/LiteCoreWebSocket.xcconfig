@@ -21,7 +21,7 @@ LIBRARY_SEARCH_PATHS = $(inherited) $(LIBWEBSOCKETS)/build/lib  $(inherited) $(M
 
 WARNING_CFLAGS = $(inherited) -Wno-documentation-deprecated-sync // mbedTLS headers have Doxygen errors
 
-OTHER_LDFLAGS = -all_load -lmbedtls -lmbedcrypto -lmbedx509
+OTHER_LDFLAGS = -all_load -lmbedtls -ltfpsacrypto -lmbedx509
 
 SKIP_INSTALL                 = YES
 STRIP_INSTALLED_PRODUCT      = NO

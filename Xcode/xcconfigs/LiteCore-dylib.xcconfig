@@ -23,4 +23,4 @@ PRODUCT_NAME                    = LiteCore
 
 GCC_PREPROCESSOR_DEFINITIONS    = $(inherited) LITECORE_IMPL   // For SQLiteCpp
 
-OTHER_LDFLAGS                   = -ObjC -lmbedtls -lmbedcrypto -lmbedx509
+OTHER_LDFLAGS                   = -ObjC -lmbedtls -ltfpsacrypto -lmbedx509

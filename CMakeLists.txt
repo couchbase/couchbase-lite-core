@@ -16,7 +16,7 @@ LiteCoreStatic - The static LiteCore library (LiteCoreObjects and other compiled
 LiteCore - The shared LiteCore library (LiteCoreObjects linked dynamically)
 LiteCoreREST - A simple library used for enabling testing of the shared library (not used in production)
 LiteCoreWebSocket - An implementation of websockets in C++ (Used for EE library, and can be used downstream by other projects)
-mbedcrypto - The cryptography suite from mbedTLS (https://tls.mbed.org/)
+tfpsacrypto - The cryptography suite from mbedTLS (TF-PSA-Crypto) (https://tls.mbed.org/)
 SQLite3_UnicodeSN - The snowball tokenizer library for SQLite
 
 This project is built for the following platforms at Couchbase:
@@ -172,6 +172,17 @@ add_subdirectory(vendor/sqlite3-unicodesn   EXCLUDE_FROM_ALL)
 set(ENABLE_PROGRAMS OFF CACHE INTERNAL "Build mbed TLS programs.")
 set(ENABLE_TESTING OFF CACHE INTERNAL "Build mbed TLS tests.")
 set(MBEDTLS_FATAL_WARNINGS OFF CACHE INTERNAL "") # Work around doc-comment syntax warnings
+set(TF_PSA_CRYPTO_FATAL_WARNINGS OFF CACHE INTERNAL "")
+# Our Mbed TLS customizations live in these files rather than in patches to the submodule:
+set(MBEDTLS_USER_CONFIG_FILE        "${CMAKE_CURRENT_LIST_DIR}/cmake/mbedtls_user_config.h"        CACHE INTERNAL "")
+set(TF_PSA_CRYPTO_USER_CONFIG_FILE  "${CMAKE_CURRENT_LIST_DIR}/cmake/tf_psa_crypto_user_config.h"  CACHE INTERNAL "")
+set(GEN_FILES ON CACHE INTERNAL "") # The submodule is a git checkout, which has no pre-generated sources
+if(WIN32)
+    # tf_psa_crypto_user_config.h selects MBEDTLS_THREADING_ALT on Windows, which makes
+    # mbedtls/threading.h include "threading_alt.h". Every Mbed TLS library target and
+    # MSVC/mbedThreading.cc need to find it, so add it at directory scope.
+    include_directories("${CMAKE_CURRENT_LIST_DIR}/MSVC/mbedtls_alt")
+endif()
 add_subdirectory(vendor/mbedtls             EXCLUDE_FROM_ALL)
 
 configure_file(cmake/config_thread.h.in ${GENERATED_HEADERS_DIR}/config_thread.h)
@@ -274,6 +285,8 @@ set(
     vendor/SQLiteCpp/sqlite3/ext
     vendor/sqlite3-unicodesn
     vendor/mbedtls/include
+    vendor/mbedtls/tf-psa-crypto/include
+    vendor/mbedtls/tf-psa-crypto/drivers/builtin/include
     vendor/sockpp/include
     vendor/vector_search
 )
@@ -367,14 +380,28 @@ endif()
 target_link_libraries(
     LiteCoreObjects INTERFACE
     SQLite3_UnicodeSN
-    mbedcrypto
+    tfpsacrypto
     mbedtls
     mbedx509
 )
+# LiteCoreObjects only links the Mbed TLS targets via INTERFACE, so it does not inherit their
+# compile definitions. It needs to see the same configuration the libraries were built with.
+# (LiteCoreUnitTesting compiles the same sources, so it needs them too.)
+target_compile_definitions(
+    LiteCoreObjects PUBLIC
+    "MBEDTLS_USER_CONFIG_FILE=\"${MBEDTLS_USER_CONFIG_FILE}\""
+    "TF_PSA_CRYPTO_USER_CONFIG_FILE=\"${TF_PSA_CRYPTO_USER_CONFIG_FILE}\""
+)
+target_compile_definitions(
+    LiteCoreUnitTesting PUBLIC
+    "MBEDTLS_USER_CONFIG_FILE=\"${MBEDTLS_USER_CONFIG_FILE}\""
+    "TF_PSA_CRYPTO_USER_CONFIG_FILE=\"${TF_PSA_CRYPTO_USER_CONFIG_FILE}\""
+)
+
 target_link_libraries(
     LiteCoreUnitTesting INTERFACE
     SQLite3_UnicodeSN
-    mbedcrypto
+    tfpsacrypto
     mbedtls
     mbedx509
 )
@@ -435,6 +462,8 @@ target_include_directories(
     vendor/fleece/API
     vendor/sockpp/include
     vendor/mbedtls/include
+    vendor/mbedtls/tf-psa-crypto/include
+    vendor/mbedtls/tf-psa-crypto/drivers/builtin/include
 )
 
 target_compile_definitions(

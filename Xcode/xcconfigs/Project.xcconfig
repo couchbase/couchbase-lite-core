@@ -8,7 +8,7 @@
 #include "XcodeWarnings.xcconfig"
 
 MBEDTLS = $(SRCROOT)/../vendor/mbedtls
-MBEDCRYPTO = $(MBEDTLS)/crypto
+MBEDCRYPTO = $(MBEDTLS)/tf-psa-crypto
 SOCKPP = $(SRCROOT)/../vendor/sockpp
 
 WARNING_CFLAGS = $(WARNING_CFLAGS) -Wno-unknown-warning-option -Wno-assume -Wno-implicit-int-float-conversion  // ignore unknown warning flags. Turn off very noisy warning about any mixture of int and float types.
@@ -52,7 +52,7 @@ ALWAYS_SEARCH_USER_PATHS                           = NO
 // libc++ headers except as defined in the language standard. This is a good idea because it will
 // catch situations where a header isn't explicitly included, which will cause build errors with
 // other standard libs like GCC's and MSVC's.
-GCC_PREPROCESSOR_DEFINITIONS = $(GCC_PREPROCESSOR_DEFINITIONS) _LIBCPP_REMOVE_TRANSITIVE_INCLUDES
+GCC_PREPROCESSOR_DEFINITIONS = $(GCC_PREPROCESSOR_DEFINITIONS) _LIBCPP_REMOVE_TRANSITIVE_INCLUDES 'MBEDTLS_USER_CONFIG_FILE="$(SRCROOT)/../cmake/mbedtls_user_config.h"' 'TF_PSA_CRYPTO_USER_CONFIG_FILE="$(SRCROOT)/../cmake/tf_psa_crypto_user_config.h"'
 
 
 CLANG_ADDRESS_SANITIZER_CONTAINER_OVERFLOW         = YES    // range-check C++ STL containers
@@ -72,7 +72,7 @@ GCC_ENABLE_OBJC_EXCEPTIONS                         = YES
 GCC_NO_COMMON_BLOCKS                               = YES
 GCC_PRECOMPILE_PREFIX_HEADER                       = YES
 
-HEADER_SEARCH_PATHS                                = $(SRCROOT)/../vendor/SQLiteCpp/sqlite3/   $(SOCKPP)/include   $(MBEDTLS)/include   $(MBEDCRYPTO)/include   $(inherited)
+HEADER_SEARCH_PATHS                                = $(SRCROOT)/../vendor/SQLiteCpp/sqlite3/   $(SOCKPP)/include   $(MBEDTLS)/include   $(MBEDCRYPTO)/include   $(MBEDCRYPTO)/drivers/builtin/include   $(inherited)
 SYSTEM_HEADER_SEARCH_PATHS                         = $(SRCROOT)/../vendor/SQLiteCpp/sqlite3/   $(inherited)
 
 COMBINE_HIDPI_IMAGES                               = YES    // Stop Xcode from complaining

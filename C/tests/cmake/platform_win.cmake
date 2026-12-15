@@ -9,6 +9,7 @@ function(setup_build)
     target_sources(
         C4Tests PRIVATE
         ${TOP}Crypto/mbedUtils.cc
+        ${TOP}MSVC/mbedThreading.cc
         ${TOP}LiteCore/Support/PlatformIO.cc
         ${TOP}MSVC/vasprintf-msvc.c
         ${TOP}MSVC/asprintf.c
@@ -31,7 +32,7 @@ function(setup_build)
 
     target_link_libraries(
         C4Tests PRIVATE
-        mbedcrypto
+        tfpsacrypto
         mbedx509
     )
 endfunction()

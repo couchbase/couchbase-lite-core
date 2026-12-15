@@ -13,11 +13,18 @@
 
 source "$SRCROOT/build_setup.sh" mbedtls
 
+# Building mbedTLS 4.x from a git checkout generates some sources, which needs Perl and
+# the Python packages jinja2 and jsonschema (see vendor/mbedtls/scripts/basic.requirements.txt).
+
 # Set up the CMake build options:
 CMAKE_OPTS="$CMAKE_OPTS \
             -DENABLE_PROGRAMS=0 \
             -DENABLE_TESTING=0 \
-            -DMBEDTLS_FATAL_WARNINGS=0"
+            -DMBEDTLS_FATAL_WARNINGS=0 \
+            -DTF_PSA_CRYPTO_FATAL_WARNINGS=0 \
+            -DGEN_FILES=ON \
+            -DMBEDTLS_USER_CONFIG_FILE=$SRCROOT/../cmake/mbedtls_user_config.h \
+            -DTF_PSA_CRYPTO_USER_CONFIG_FILE=$SRCROOT/../cmake/tf_psa_crypto_user_config.h"
 
 if [[ "$CONFIGURATION" == Release* ]]
 then
@@ -44,4 +51,4 @@ make
 
 # Copy the resulting static libraries to the Xcode build dir where the linker will find them:
 mkdir -p "$BUILT_PRODUCTS_DIR"
-cp -pv library/libmbed*.a "$BUILT_PRODUCTS_DIR/"
+cp -pv library/libmbed*.a library/libtfpsacrypto.a "$BUILT_PRODUCTS_DIR/"

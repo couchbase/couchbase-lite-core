@@ -7,7 +7,7 @@ function(setup_build)
 
     target_link_libraries(
         C4Tests PRIVATE
-        mbedcrypto
+        tfpsacrypto
         mbedx509
         Threads::Threads
     )

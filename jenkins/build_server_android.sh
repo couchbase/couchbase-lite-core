@@ -121,7 +121,7 @@ function create_monolithic_static_lib() {
         echo "addlib Networking/BLIP/vendor/zlib/libz.a"
         echo "addlib vendor/sqlite3-unicodesn/libSQLite3_UnicodeSN.a"
         echo "addlib vendor/mbedtls/library/libmbedx509.a"
-        echo "addlib vendor/mbedtls/library/libmbedcrypto.a"
+        echo "addlib vendor/mbedtls/library/libtfpsacrypto.a"
         echo "addlib vendor/mbedtls/library/libmbedtls.a"
         echo "save"
         echo "end"
