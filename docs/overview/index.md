@@ -9,6 +9,7 @@
 * **[The query translator](QueryTranslator.md)**
 * **[The query runtime](QueryRuntime.md)**
 * **[The SQLite database schema](Schema.md)**
+* **[Mbed TLS 4.x and how LiteCore uses it](MbedTLS.md)**
 * **[Source Tree overview](SourceTree.md)**
 
 > [!TIP]
