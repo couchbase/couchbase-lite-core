@@ -17,11 +17,10 @@
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdocumentation"
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/entropy.h"
 #include "mbedtls/error.h"
 #include "mbedtls/pem.h"
 #include "mbedtls/x509.h"
+#include "psa/crypto.h"
 #pragma clang diagnostic pop
 
 #include <mutex>
@@ -43,21 +42,23 @@ namespace litecore::crypto {
         return alloc_slice(nameBuf);
     }
 
-    mbedtls_ctr_drbg_context* RandomNumberContext() {
-        static mbedtls_entropy_context  sEntropyContext;
-        static mbedtls_ctr_drbg_context sRandomNumberContext;
-        static const char*              kPersonalization = "LiteCore";
+#ifdef _WIN32
+    void setupMbedThreading();  // in MSVC/mbedThreading.cc
+#endif
 
-        static once_flag f;
+    void initCrypto() {
+        static once_flag    f;
+        static psa_status_t sStatus = PSA_SUCCESS;
+
         call_once(f, []() {
-            // One-time initializations:
-            Log("Seeding the mbedTLS random number generator...");
-            mbedtls_entropy_init(&sEntropyContext);
-            mbedtls_ctr_drbg_init(&sRandomNumberContext);
-            TRY(mbedtls_ctr_drbg_seed(&sRandomNumberContext, mbedtls_entropy_func, &sEntropyContext,
-                                      (const unsigned char*)kPersonalization, strlen(kPersonalization)));
+#ifdef _WIN32
+            // mbedTLS needs to be told how to lock mutexes before it's used (see threading_alt.h)
+            setupMbedThreading();
+#endif
+            Log("Initializing the PSA crypto subsystem...");
+            sStatus = psa_crypto_init();
         });
-        return &sRandomNumberContext;
+        TRY(int(sStatus));  // PSA error codes are negative, like mbedTLS's
     }
 
     alloc_slice allocString(size_t maxSize, function_ref<int(char*, size_t)> writer) {

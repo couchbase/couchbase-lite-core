@@ -88,7 +88,7 @@ namespace litecore {
         }
 
       private:
-        uint32_t _context[25]{};  // big enough to hold any platform's context struct
+        uint64_t _context[40]{};  // big enough to hold any platform's context struct, 8-byte aligned
     };
 
     class SHA256 : public Hash<32> {
@@ -126,7 +126,7 @@ namespace litecore {
         }
 
       private:
-        uint32_t _context[28]{};  // big enough to hold any platform's context struct
+        uint64_t _context[40]{};  // big enough to hold any platform's context struct, 8-byte aligned
     };
 
     [[nodiscard]] static inline std::string hexName(std::string_view name) {

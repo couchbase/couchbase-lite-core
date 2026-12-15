@@ -18,7 +18,7 @@
 #    include <CommonCrypto/CommonRandom.h>
 #else
 #    include "mbedUtils.hh"
-#    include "mbedtls/ctr_drbg.h"
+#    include "psa/crypto.h"
 #endif
 
 
@@ -78,7 +78,8 @@ namespace litecore {
         CCRandomGenerateBytes(s.buf, s.size);
 #else
         // Other platforms use mbedTLS crypto:
-        mbedtls_ctr_drbg_random(crypto::RandomNumberContext(), (unsigned char*)s.buf, s.size);
+        crypto::initCrypto();
+        crypto::TRY(psa_generate_random((uint8_t*)s.buf, s.size));
 #endif
     }
 

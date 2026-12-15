@@ -14,7 +14,6 @@
 #include "Base.hh"
 
 struct mbedtls_asn1_named_data;
-struct mbedtls_ctr_drbg_context;
 
 namespace litecore::crypto {
 
@@ -29,8 +28,10 @@ namespace litecore::crypto {
     // Converts X509 name structure to a string
     fleece::alloc_slice getX509Name(mbedtls_asn1_named_data /*mbedtls_x509_name*/* xname);
 
-    // Returns a global random number context, initialized on 1st call.
-    mbedtls_ctr_drbg_context* RandomNumberContext();
+    // Initializes the PSA Crypto subsystem on the first call; later calls are cheap no-ops.
+    // mbedTLS 4.x draws all its randomness from PSA Crypto, so anything that uses mbedTLS crypto,
+    // X.509 or TLS must call this first. Throws if initialization fails.
+    void initCrypto();
 
     // Utility wrapper for mbedTLS functions that write to a string buffer.
     fleece::alloc_slice allocString(size_t maxSize, function_ref<int(char*, size_t)> writer);

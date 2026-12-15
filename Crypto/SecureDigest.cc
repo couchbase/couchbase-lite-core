@@ -13,12 +13,6 @@
 #include "SecureDigest.hh"
 #include "Error.hh"
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdocumentation-deprecated-sync"
-#include "mbedtls/sha1.h"
-#include "mbedtls/sha256.h"
-#pragma clang diagnostic pop
-
 #ifdef __APPLE__
 #    define USE_COMMON_CRYPTO
 #endif
@@ -27,7 +21,9 @@
 #    include <CommonCrypto/CommonDigest.h>
 #    define CCONTEXT ((CC_SHA1_CTX*)_context)
 #else
-#    define CCONTEXT ((mbedtls_sha1_context*)_context)
+#    include "mbedUtils.hh"
+#    include "psa/crypto.h"
+#    define CCONTEXT ((psa_hash_operation_t*)_context)
 #endif
 
 namespace litecore {
@@ -37,13 +33,15 @@ namespace litecore {
     void SHA256::computeFrom(fleece::slice s) { (SHA256Builder() << s).finish(&_bytes, size()); }
 
     SHA1Builder::SHA1Builder() {
-        static_assert(sizeof(_context) >= sizeof(mbedtls_sha1_context));
 #ifdef USE_COMMON_CRYPTO
         static_assert(sizeof(_context) >= sizeof(CC_SHA1_CTX));
         CC_SHA1_Init(CCONTEXT);
 #else
-        mbedtls_sha1_init(CCONTEXT);
-        mbedtls_sha1_starts(CCONTEXT);
+        static_assert(sizeof(_context) >= sizeof(psa_hash_operation_t));
+        static_assert(alignof(decltype(_context)) >= alignof(psa_hash_operation_t));
+        crypto::initCrypto();
+        *CCONTEXT = PSA_HASH_OPERATION_INIT;
+        crypto::TRY(psa_hash_setup(CCONTEXT, PSA_ALG_SHA_1));
 #endif
     }
 
@@ -51,7 +49,7 @@ namespace litecore {
 #ifdef USE_COMMON_CRYPTO
         CC_SHA1_Update(CCONTEXT, s.buf, (CC_LONG)s.size);
 #else
-        mbedtls_sha1_update(CCONTEXT, (unsigned char*)s.buf, s.size);
+        crypto::TRY(psa_hash_update(CCONTEXT, (const uint8_t*)s.buf, s.size));
 #endif
         return *this;
     }
@@ -61,8 +59,9 @@ namespace litecore {
 #ifdef USE_COMMON_CRYPTO
         CC_SHA1_Final((uint8_t*)result, CCONTEXT);
 #else
-        mbedtls_sha1_finish(CCONTEXT, (uint8_t*)result);
-        mbedtls_sha1_free(CCONTEXT);
+        [[maybe_unused]] size_t length;
+        crypto::TRY(psa_hash_finish(CCONTEXT, (uint8_t*)result, resultSize, &length));
+        DebugAssert(length == resultSize);
 #endif
     }
 
@@ -71,17 +70,19 @@ namespace litecore {
 #    include <CommonCrypto/CommonDigest.h>
 #    define CCONTEXT ((CC_SHA256_CTX*)_context)
 #else
-#    define CCONTEXT ((mbedtls_sha256_context*)_context)
+#    define CCONTEXT ((psa_hash_operation_t*)_context)
 #endif
 
     SHA256Builder::SHA256Builder() {
-        static_assert(sizeof(_context) >= sizeof(mbedtls_sha256_context));
 #ifdef USE_COMMON_CRYPTO
         static_assert(sizeof(_context) >= sizeof(CC_SHA256_CTX));
         CC_SHA256_Init(CCONTEXT);
 #else
-        mbedtls_sha256_init(CCONTEXT);
-        mbedtls_sha256_starts(CCONTEXT, 0);
+        static_assert(sizeof(_context) >= sizeof(psa_hash_operation_t));
+        static_assert(alignof(decltype(_context)) >= alignof(psa_hash_operation_t));
+        crypto::initCrypto();
+        *CCONTEXT = PSA_HASH_OPERATION_INIT;
+        crypto::TRY(psa_hash_setup(CCONTEXT, PSA_ALG_SHA_256));
 #endif
     }
 
@@ -89,7 +90,7 @@ namespace litecore {
 #ifdef USE_COMMON_CRYPTO
         CC_SHA256_Update(CCONTEXT, s.buf, (CC_LONG)s.size);
 #else
-        mbedtls_sha256_update(CCONTEXT, (unsigned char*)s.buf, s.size);
+        crypto::TRY(psa_hash_update(CCONTEXT, (const uint8_t*)s.buf, s.size));
 #endif
         return *this;
     }
@@ -99,8 +100,9 @@ namespace litecore {
 #ifdef USE_COMMON_CRYPTO
         CC_SHA256_Final((uint8_t*)result, CCONTEXT);
 #else
-        mbedtls_sha256_finish(CCONTEXT, (uint8_t*)result);
-        mbedtls_sha256_free(CCONTEXT);
+        [[maybe_unused]] size_t length;
+        crypto::TRY(psa_hash_finish(CCONTEXT, (uint8_t*)result, resultSize, &length));
+        DebugAssert(length == resultSize);
 #endif
     }
 
