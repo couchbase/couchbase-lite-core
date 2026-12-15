@@ -18,8 +18,10 @@
 #include "Certificate.hh"
 #include "Error.hh"
 #include "Logging.hh"
+#include "mbedUtils.hh"
 #include "fleece/Fleece.hh"
 #include "sockpp/mbedtls_context.h"
+#include "mbedtls/ssl.h"
 #include <mutex>
 #include <string>
 
@@ -137,7 +139,9 @@ namespace litecore::net {
 #endif
 
     TLSContext::TLSContext(role_t role)
-        : _context(new mbedtls_context(role == Client ? tls_context::CLIENT : tls_context::SERVER)), _role(role) {
+        // PSA Crypto (which mbedTLS 4.x uses for everything) must be initialized before the context is created
+        : _context((initCrypto(), new mbedtls_context(role == Client ? tls_context::CLIENT : tls_context::SERVER)))
+        , _role(role) {
 #ifdef ROOT_CERT_LOOKUP_AVAILABLE
         _context->set_root_cert_locator(
                 [](const string& certStr, string& rootStr) { return findSigningRootCert(certStr, rootStr); });
@@ -232,6 +236,11 @@ namespace litecore::net {
     }
 
     void TLSContext::setIdentity(crypto::Identity* id) {
+        if ( !id->privateKey->isPrivateKeyDataAvailable() ) {
+            // An external key (Keychain, NCrypt, ...) can only make PKCS#1 v1.5 signatures, but
+            // TLS 1.3 requires RSA-PSS, so such an identity is limited to TLS 1.2.
+            mbedtls_ssl_conf_max_tls_version(_context->get_ssl_config(), MBEDTLS_SSL_VERSION_TLS1_2);
+        }
         _context->set_identity(id->cert->context(), id->privateKey->context());
         _identity = id;
     }
