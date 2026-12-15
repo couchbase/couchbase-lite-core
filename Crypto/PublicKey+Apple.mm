@@ -30,6 +30,7 @@
 #include "mbedUtils.hh"
 #include "mbedtls/pk.h"
 #include "mbedtls/x509_crt.h"
+#include "psa/crypto.h"
 #pragma clang diagnostic pop
 
 #include "fleece/slice.hh"
@@ -62,7 +63,7 @@ namespace litecore { namespace crypto {
     * Similarly, avoid leaving Objective-C objects in the enclosing autorelease pool: there might
       not be one! Use @autoreleasepool{ } in methods that use Foundation APIs.
 
-    * The _decrypt/_sign callbacks are `noexcept`, so errors should be returned not thrown.
+    * The _sign callback is `noexcept`, so errors should be returned not thrown.
 
     --Jens */
 
@@ -284,32 +285,6 @@ namespace litecore { namespace crypto {
 
         // Crypto operations:
 
-        virtual int _decrypt(const void *input,
-                             void *output,
-                             size_t output_max_len,
-                             size_t *output_len) noexcept override
-        {
-            // No exceptions may be thrown from this function!
-            @autoreleasepool {
-                LogTo(TLSLogDomain, "Decrypting using Keychain private key");
-                NSData* data = slice(input, _keyLength).uncopiedNSData();
-                CFErrorRef error;
-                NSData* cleartext = CFBridgingRelease( SecKeyCreateDecryptedData(_privateKeyRef,
-                                                             kSecKeyAlgorithmRSAEncryptionPKCS1,
-                                                             (CFDataRef)data, &error) );
-                if (!cleartext) {
-                    warnCFError(error, "SecKeyCreateDecryptedData");
-                    return MBEDTLS_ERR_RSA_PRIVATE_FAILED;
-                }
-                *output_len = cleartext.length;
-                if (*output_len > output_max_len)  // should never happen
-                    return MBEDTLS_ERR_RSA_OUTPUT_TOO_LARGE;
-                memcpy(output, cleartext.bytes, *output_len);
-                return 0;
-            }
-        }
-
-
         virtual int _sign(int/*mbedtls_md_type_t*/ mbedDigestAlgorithm,
                           fleece::slice inputData,
                           void *outSignature) noexcept override
@@ -334,7 +309,7 @@ namespace litecore { namespace crypto {
                 if (!digestAlgorithm) {
                     LogWarn(TLSLogDomain, "Keychain private key: unsupported mbedTLS digest algorithm %d",
                          mbedDigestAlgorithm);
-                    return MBEDTLS_ERR_PK_FEATURE_UNAVAILABLE;
+                    return PSA_ERROR_NOT_SUPPORTED;
                 }
 
                 // Create the signature:
@@ -349,7 +324,7 @@ namespace litecore { namespace crypto {
                 }
                 if (!sigData) {
                     warnCFError(error, "SecKeyCreateSignature");
-                    return MBEDTLS_ERR_RSA_PRIVATE_FAILED;
+                    return PSA_ERROR_GENERIC_ERROR;
                 }
                 Assert(sigData.length == _keyLength);
                 memcpy(outSignature, sigData.bytes, _keyLength);

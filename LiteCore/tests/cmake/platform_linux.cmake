@@ -14,6 +14,7 @@ function(setup_build)
         ${TOP}vendor/mbedtls/include
         ${TOP}vendor/mbedtls/tf-psa-crypto/include
         ${TOP}vendor/mbedtls/tf-psa-crypto/drivers/builtin/include
+        ${TOP}vendor/mbedtls/tf-psa-crypto/drivers/cbl-external/include
         ${TOP}LiteCore/Unix
     )
 

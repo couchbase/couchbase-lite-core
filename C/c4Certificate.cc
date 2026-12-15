@@ -385,14 +385,6 @@ namespace litecore {
             return publicKey->data(KeyFormat::Raw);
         }
 
-        int _decrypt(const void* input, void* output, size_t output_max_len, size_t* output_len) noexcept override {
-            if ( !_callbacks.decrypt(_externalKey, C4Slice{input, _keyLength}, output, output_max_len, output_len) ) {
-                WarnError("C4ExternalKey decrypt callback failed!");
-                return MBEDTLS_ERR_RSA_PRIVATE_FAILED;
-            }
-            return 0;
-        }
-
         int _sign(int /*mbedtls_md_type_t*/ digestAlgorithm, fleece::slice inputData,
                   void* outSignature) noexcept override {
             if ( !_callbacks.sign(_externalKey, C4SignatureDigestAlgorithm(digestAlgorithm), inputData,

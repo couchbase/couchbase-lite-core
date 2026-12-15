@@ -287,6 +287,7 @@ set(
     vendor/mbedtls/include
     vendor/mbedtls/tf-psa-crypto/include
     vendor/mbedtls/tf-psa-crypto/drivers/builtin/include
+    vendor/mbedtls/tf-psa-crypto/drivers/cbl-external/include
     vendor/sockpp/include
     vendor/vector_search
 )
@@ -464,6 +465,7 @@ target_include_directories(
     vendor/mbedtls/include
     vendor/mbedtls/tf-psa-crypto/include
     vendor/mbedtls/tf-psa-crypto/drivers/builtin/include
+    vendor/mbedtls/tf-psa-crypto/drivers/cbl-external/include
 )
 
 target_compile_definitions(

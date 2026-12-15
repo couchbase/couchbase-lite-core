@@ -22,7 +22,7 @@
 #include "mbedUtils.hh"
 #include "mbedtls/pk.h"
 #include "mbedtls/x509_crt.h"
-#include "mbedtls/md5.h"
+#include "psa/crypto.h"
 #include "TempArray.hh"
 #include "Defer.hh"
 #include "NumConversion.hh"
@@ -134,12 +134,10 @@ namespace litecore::crypto {
         auto          keyData = subjectKey->publicKeyData(KeyFormat::Raw);
         unsigned char hash[16];
 
-        mbedtls_md5_context context;
-        mbedtls_md5_init(&context);
-        mbedtls_md5_starts(&context);
-        mbedtls_md5_update(&context, (const unsigned char*)keyData.buf, keyData.size);
-        mbedtls_md5_finish(&context, hash);
-        mbedtls_md5_free(&context);
+        // Windows identifies a certificate's public key by its MD5 hash
+        initCrypto();
+        size_t hashLength = 0;
+        TRY(psa_hash_compute(PSA_ALG_MD5, (const uint8_t*)keyData.buf, keyData.size, hash, sizeof(hash), &hashLength));
 
         CRYPT_HASH_BLOB hashBlob{16, hash};
 
@@ -237,21 +235,6 @@ namespace litecore::crypto {
         }
 
       protected:
-        int _decrypt(const void* input, void* output, size_t output_max_len, size_t* output_len) noexcept override {
-            const auto result = NCryptDecrypt(_keyPair, PBYTE(input), _keyLength, nullptr, PBYTE(output),
-                                              narrow_cast<DWORD>(output_max_len), reinterpret_cast<DWORD*>(output_len),
-                                              NCRYPT_PAD_PKCS1_FLAG);
-
-            // No exceptions allowed in this function
-            if ( result != ERROR_SUCCESS ) {
-                LogError(TLSLogDomain, "NCryptDecrypt failed to decrypt data (%d)", static_cast<int>(result));
-                return result == NTE_BUFFER_TOO_SMALL ? MBEDTLS_ERR_RSA_OUTPUT_TOO_LARGE
-                                                      : MBEDTLS_ERR_RSA_PRIVATE_FAILED;
-            }
-
-            return 0;
-        }
-
         int _sign(int /*mbedtls_md_type_t*/ mbedDigestAlgorithm, slice inputData,
                   void* outSignature) noexcept override {
             // No exceptions may be thrown from this function!
@@ -274,7 +257,7 @@ namespace litecore::crypto {
             if ( mbedDigestAlgorithm != 0 && !digestAlgorithm ) {
                 LogWarn(TLSLogDomain, "Keychain private key: unsupported mbedTLS digest algorithm %d",
                         mbedDigestAlgorithm);
-                return MBEDTLS_ERR_PK_FEATURE_UNAVAILABLE;
+                return PSA_ERROR_NOT_SUPPORTED;
             }
 
             BCRYPT_PKCS1_PADDING_INFO padding = {digestAlgorithm};
@@ -285,7 +268,7 @@ namespace litecore::crypto {
                                    PBYTE(outSignature), _keyLength, &dummy, BCRYPT_PAD_PKCS1);
             if ( result != ERROR_SUCCESS ) {
                 LogError(TLSLogDomain, "NCryptSignHash failed to sign data (%d)", static_cast<int>(result));
-                return MBEDTLS_ERR_RSA_PRIVATE_FAILED;
+                return PSA_ERROR_GENERIC_ERROR;
             }
 
             return 0;

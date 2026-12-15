@@ -14,6 +14,7 @@
 #include "fleece/RefCounted.hh"
 #include "fleece/slice.hh"
 #include "Logging.hh"
+#include <mutex>
 #include <string>
 
 struct mbedtls_pk_context;
@@ -38,7 +39,7 @@ namespace litecore::crypto {
     /** A public key. */
     class Key : public fleece::RefCounted {
       public:
-        struct ::mbedtls_pk_context* context() { return _pk; }
+        virtual struct ::mbedtls_pk_context* context() { return _pk; }
 
         virtual bool isPrivate() = 0;
 
@@ -113,10 +114,18 @@ namespace litecore::crypto {
         PrivateKey() = default;
     };
 
-    /** A key-pair stored externally; subclasses must implement the crypto operations. */
+    /** A key-pair stored externally; subclasses must implement the crypto operations.
+        The key is registered with PSA Crypto as an opaque key (see cbl_external_key.h), so
+        mbedTLS can use it for signing certificates, CSRs and TLS handshakes. */
     class ExternalPrivateKey : public PrivateKey {
       public:
         virtual bool isPrivateKeyDataAvailable() override { return false; }
+
+        ~ExternalPrivateKey() override;
+
+        /** The mbedTLS key context. Created on first use rather than in the constructor, because
+            setting it up calls back into the (not yet constructed) subclass for the public key. */
+        struct ::mbedtls_pk_context* context() override;
 
       protected:
         explicit ExternalPrivateKey(unsigned keySizeInBits);
@@ -124,25 +133,27 @@ namespace litecore::crypto {
         /** Subclass must provide the public key data on request. */
         fleece::alloc_slice publicKeyDERData() override = 0;
 
-        /** Subclass-specific decryption implementation, using PKCS1 padding.
-            @param input  The encrypted data; length is equal to _keyLength.
-            @param output  Where to write the decrypted data.
-            @param output_max_len  Maximum length of output to write; if there's not enough room,
-                        return MBEDTLS_ERR_RSA_OUTPUT_TOO_LARGE.
-            @param output_len  Store the actual decrypted data length here.
-            @return  0 on success, or an mbedTLS error code on failure. */
-        virtual int _decrypt(const void* input, void* output, size_t output_max_len, size_t* output_len) noexcept = 0;
-
         /** Subclass-specific signature implementation.
             @param digestAlgorithm  What type of digest to perform before signing.
             @param inputData  The data to be signed.
             @param outSignature  Write the signature here; length must be _keyLength.
-            @return  0 on success, or an mbedTLS error code on failure. */
+            @return  0 (PSA_SUCCESS) on success, or a PSA error code (negative) on failure. */
         virtual int _sign(int /*mbedtls_md_type_t*/ digestAlgorithm, fleece::slice inputData,
                           void* outSignature) noexcept = 0;
 
         /** Key length, in _bytes_ not bits. */
         unsigned const _keyLength;
+
+      public:
+        // Called by the PSA driver callbacks; these adapt PSA operations to the virtual methods.
+        // (Return values are psa_status_t.)
+        int signHash(uint32_t alg, fleece::slice hash, uint8_t* signature, size_t signatureSize,
+                     size_t* signatureLength) noexcept;
+        int exportPublicKey(uint8_t* data, size_t dataSize, size_t* dataLength) noexcept;
+
+      private:
+        uint32_t       _psaKeyID = 0;  // The PSA key (a psa_key_id_t) that wraps this object
+        std::once_flag _wrapFlag;      // Guards wrapping the PSA key in the PK context
     };
 
 
