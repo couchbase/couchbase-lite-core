@@ -28,6 +28,7 @@
 #include "NumConversion.hh"
 #include "c4ExceptionUtils.hh"  // for ExpectingExceptions
 #include "slice_stream.hh"
+#include "mbedUtils.hh"
 #include <chrono>
 #include <regex>
 #include <string>
@@ -620,6 +621,8 @@ namespace litecore::net {
                 {MBEDTLS_ERR_X509_CERT_VERIFY_FAILED, MBEDTLS_ERR_X509_CERT_VERIFY_FAILED, kNetErrTLSCertUntrusted},
                 {-0x3000, -0x2000, kNetErrTLSCertUntrusted},
                 {-0x7FFF, -0x6000, kNetErrTLSHandshakeFailed},
+                // PSA status codes (mbedTLS 4.x) are returned when a crypto operation fails mid-handshake:
+                {-0x00FF, -0x0080, kNetErrTLSHandshakeFailed},
                 {0, 0, 0}};
 
         for ( int i = 0; kMbedToNetErr[i].mbed0 != 0; ++i ) {
@@ -651,7 +654,7 @@ namespace litecore::net {
         } else {
             // Negative errors are assumed to be from mbedTLS.
             char msgbuf[100];
-            mbedtls_strerror(err, msgbuf, sizeof(msgbuf));
+            crypto::describeMbedTLSError(err, msgbuf, sizeof(msgbuf));
             LogWarn(WSLog, "%s got mbedTLS error -0x%04X \"%s\"", (_isClient ? "ClientSocket" : "ResponderSocket"),
                     unsigned(-err), msgbuf);
             setError(NetworkDomain, mbedToNetworkErrCode(err), slice(msgbuf));

@@ -19,6 +19,11 @@ namespace litecore::crypto {
 
     [[noreturn]] void throwMbedTLSError(int err);
 
+    // Writes a description of an mbedTLS error code into the buffer, always null-terminated.
+    // Unlike `mbedtls_strerror`, this also understands the PSA status codes (`PSA_ERROR_...`)
+    // that mbedTLS 4.x returns from most crypto operations.
+    void describeMbedTLSError(int err, char* buffer, size_t bufferSize);
+
     // Wrap this around mbed API calls that return an error code.
     inline int TRY(int err) {
         if ( _usuallyFalse(err < 0) ) throwMbedTLSError(err);

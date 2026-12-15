@@ -29,9 +29,48 @@ namespace litecore::crypto {
     using namespace std;
     using namespace fleece;
 
+    void describeMbedTLSError(int err, char* buffer, size_t bufferSize) {
+        const char* psaName = nullptr;
+        switch ( err ) {
+#define PSA_NAME(X)                                                                                                    \
+    case X:                                                                                                            \
+        psaName = #X;                                                                                                  \
+        break
+            PSA_NAME(PSA_ERROR_GENERIC_ERROR);
+            PSA_NAME(PSA_ERROR_NOT_SUPPORTED);
+            PSA_NAME(PSA_ERROR_NOT_PERMITTED);
+            PSA_NAME(PSA_ERROR_BUFFER_TOO_SMALL);
+            PSA_NAME(PSA_ERROR_ALREADY_EXISTS);
+            PSA_NAME(PSA_ERROR_DOES_NOT_EXIST);
+            PSA_NAME(PSA_ERROR_BAD_STATE);
+            PSA_NAME(PSA_ERROR_INVALID_ARGUMENT);
+            PSA_NAME(PSA_ERROR_INSUFFICIENT_MEMORY);
+            PSA_NAME(PSA_ERROR_INSUFFICIENT_STORAGE);
+            PSA_NAME(PSA_ERROR_COMMUNICATION_FAILURE);
+            PSA_NAME(PSA_ERROR_STORAGE_FAILURE);
+            PSA_NAME(PSA_ERROR_HARDWARE_FAILURE);
+            PSA_NAME(PSA_ERROR_INVALID_SIGNATURE);
+            PSA_NAME(PSA_ERROR_INVALID_PADDING);
+            PSA_NAME(PSA_ERROR_INSUFFICIENT_ENTROPY);
+            PSA_NAME(PSA_ERROR_CORRUPTION_DETECTED);
+            PSA_NAME(PSA_ERROR_DATA_CORRUPT);
+            PSA_NAME(PSA_ERROR_DATA_INVALID);
+            PSA_NAME(PSA_ERROR_SERVICE_FAILURE);
+            PSA_NAME(PSA_ERROR_INVALID_HANDLE);
+            PSA_NAME(PSA_ERROR_INSUFFICIENT_DATA);
+            PSA_NAME(PSA_OPERATION_INCOMPLETE);
+#undef PSA_NAME
+            default:
+                break;
+        }
+        if ( psaName ) snprintf(buffer, bufferSize, "%s", psaName);
+        else
+            mbedtls_strerror(err, buffer, bufferSize);
+    }
+
     [[noreturn]] void throwMbedTLSError(int err) {
         char description[100];
-        mbedtls_strerror(err, description, sizeof(description));
+        describeMbedTLSError(err, description, sizeof(description));
         WarnError("mbedTLS error %s0x%x: %s", (err < 0 ? "-" : ""), unsigned(abs(err)), description);
         error::_throw(error::MbedTLS, err);
     }
@@ -93,7 +132,7 @@ namespace litecore::crypto {
 
         if ( err != 0 ) {
             char buf[100];
-            mbedtls_strerror(err, buf, sizeof(buf));
+            describeMbedTLSError(err, buf, sizeof(buf));
             error::_throw(error::CryptoError, "Can't parse %s data (%s)", what, buf);
         }
     }

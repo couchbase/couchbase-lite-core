@@ -38,7 +38,7 @@
 #endif
 
 #ifdef LITECORE_IMPL
-#    include <mbedtls/error.h>
+#    include "mbedUtils.hh"
 #    include <sockpp/exception.h>
 #else
 #    include "c4Log.h"  // Ugly layering violation, but needed for using Error in other libs
@@ -381,7 +381,7 @@ namespace litecore {
             case MbedTLS:
                 {
                     char buf[100];
-                    mbedtls_strerror(code, buf, sizeof(buf));
+                    litecore::crypto::describeMbedTLSError(code, buf, sizeof(buf));
                     return {buf};
                 }
             default:
