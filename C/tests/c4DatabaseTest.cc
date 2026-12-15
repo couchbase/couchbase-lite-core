@@ -300,6 +300,31 @@ N_WAY_TEST_CASE_METHOD(C4DatabaseTest, "Database Transaction", "[Database][Docum
     CHECK(c4coll_getDocumentCount(defaultColl) == 0);
 }
 
+N_WAY_TEST_CASE_METHOD(C4DatabaseTest, "Database failed transaction releases writer lock", "[Database][C]") {
+    createRev(kDocID, kRevID, kFleeceBody);
+    c4::ref<C4Database> other = REQUIRED(c4db_openAgain(db, WITH_ERROR()));
+
+    // Keep a read snapshot open, then invalidate it with a write on another connection
+    auto                     defaultColl = getCollection(db, kC4DefaultCollectionSpec);
+    c4::ref<C4DocEnumerator> e           = REQUIRED(c4coll_enumerateAllDocs(defaultColl, nullptr, WITH_ERROR()));
+    REQUIRE(c4enum_next(e, WITH_ERROR()));
+    createRev(other, "other-doc"_sl, kRevID, kFleeceBody);
+
+    C4Error error{};
+    {
+        ExpectingExceptions x;
+        CHECK(!c4db_beginTransaction(db, &error));
+    }
+    CHECK(error == C4Error{LiteCoreDomain, kC4ErrorBusy});
+    REQUIRE(!c4db_isInTransaction(db));
+    e = nullptr;
+
+    // Both connections must still be able to acquire the shared writer lock
+    createRev(other, "after-failed-begin"_sl, kRevID, kFleeceBody);
+    createRev("after-snapshot-closed"_sl, kRevID, kFleeceBody);
+    CHECK(c4coll_getDocumentCount(defaultColl) == 4);
+}
+
 N_WAY_TEST_CASE_METHOD(C4DatabaseTest, "Database CreateRawDoc", "[Database][Document][C]") {
     const C4Slice key  = c4str("key");
     const C4Slice meta = c4str("meta");

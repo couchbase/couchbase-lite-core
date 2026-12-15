@@ -436,7 +436,15 @@ namespace litecore {
         if ( active ) {
             _db._logVerbose("begin transaction");
             Signpost::begin(Signpost::transaction, uintptr_t(this));
-            _db._beginTransaction(this);
+            try {
+                _db._beginTransaction(this);
+            } catch ( ... ) {
+                // A failed constructor -> no call to destructor. Release the shared writer
+                // lock here so a rejected BEGIN does not block all future writes.
+                Signpost::end(Signpost::transaction, uintptr_t(this));
+                _db.endTransactionScope(this);
+                throw;
+            }
             _active = true;
             _db.transactionBegan(this);
         }
