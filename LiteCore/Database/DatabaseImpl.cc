@@ -691,11 +691,16 @@ namespace litecore {
             return nullptr;  //-> NULL
         }
 
+        // If this creates the collection inside a transaction, remember it, since an abort
+        // will delete its table:
+        bool createdInTransaction = canCreate && isInTransaction() && !_dataFile->keyStoreExists(keyStoreName);
+
         // Instantiate it, creating the KeyStore on-disk if necessary:
         KeyStore& store      = _dataFile->getKeyStore(keyStoreName);
         auto      collection = make_retained<CollectionImpl>(this, spec, store);
         // Update its state & add it to _collections:
         auto collectionPtr = collection.get();
+        if ( createdInTransaction ) _collectionsCreatedInTransaction.emplace_back(collectionPtr);
         _collections.insert({CollectionSpec(collection->getSpec()), std::move(collection)});
 
         if ( isInTransaction() ) collectionPtr->transactionBegan();
@@ -806,6 +811,14 @@ namespace litecore {
                 [&](C4Collection* coll) { asInternal(coll)->transactionEnding(_transaction, committed); });
         delete _transaction;
         _transaction = nullptr;
+
+        // The abort deleted the tables of collections created in the transaction, so invalidate
+        // them; the next getOrCreateCollection() removes them from _collections. [CBL-9572]
+        LOCK(_collectionsMutex);
+        if ( !committed ) {
+            for ( auto& coll : _collectionsCreatedInTransaction ) coll->invalidate();
+        }
+        _collectionsCreatedInTransaction.clear();
     }
 
     void DatabaseImpl::externalTransactionCommitted(const SequenceTracker& srcTracker) {

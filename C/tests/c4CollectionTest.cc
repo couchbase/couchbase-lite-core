@@ -215,6 +215,36 @@ N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Collection Lifecycle", "[Database][Col
     CHECK(!c4coll_getDatabase(dflt));
 }
 
+N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Create Collection In Aborted Transaction", "[Database][Collection][C]") {
+    // CBL-9572: Aborting the transaction deletes the new collection's table, so the collection
+    // must not still be returned afterwards.
+    REQUIRE(c4db_beginTransaction(db, ERROR_INFO()));
+    Retained<C4Collection> guitars = c4db_createCollection(db, Guitars, ERROR_INFO());
+    REQUIRE(guitars);
+    CHECK(c4db_hasCollection(db, Guitars));
+    REQUIRE(c4db_endTransaction(db, false, ERROR_INFO()));
+
+    CHECK(!c4coll_isValid(guitars));
+    CHECK(!c4db_hasCollection(db, Guitars));
+    CHECK(c4db_getCollection(db, Guitars, ERROR_INFO()) == nullptr);
+    CHECK(getCollectionNames(kC4DefaultScopeID) == "_default");
+
+    // Creating it again works, and it's usable:
+    {
+        TransactionHelper t(db);
+        guitars = c4db_createCollection(db, Guitars, ERROR_INFO());
+        REQUIRE(guitars);
+        createRev(guitars, "doc"_sl, kRevID, kFleeceBody);
+    }
+    CHECK(c4coll_getDocumentCount(guitars) == 1);
+
+    // A collection created in a committed transaction is unaffected by a later abort:
+    REQUIRE(c4db_beginTransaction(db, ERROR_INFO()));
+    REQUIRE(c4db_endTransaction(db, false, ERROR_INFO()));
+    CHECK(c4coll_isValid(guitars));
+    CHECK(c4db_getCollection(db, Guitars, ERROR_INFO()) == guitars);
+}
+
 N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Collection Lifecycle Multi-DB", "[Database][Collection][C]") {
     C4Database* db2 = c4db_openAgain(db, ERROR_INFO());
     REQUIRE(db2);

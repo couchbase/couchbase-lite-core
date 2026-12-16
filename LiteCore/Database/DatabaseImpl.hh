@@ -205,6 +205,7 @@ namespace litecore {
         unique_ptr<DataFile>                      _dataFile;  // Underlying DataFile
         mutable std::recursive_mutex              _collectionsMutex;
         mutable CollectionsMap                    _collections;
+        std::vector<Retained<C4Collection>>       _collectionsCreatedInTransaction;  // Guarded by _collectionsMutex
         ExclusiveTransaction* C4NULLABLE          _transaction{nullptr};  // Current ExclusiveTransaction, or null
         int                                       _transactionLevel{0};   // Nesting level of transactions
         mutable unique_ptr<fleece::impl::Encoder> _encoder;               // Shared Fleece Encoder
