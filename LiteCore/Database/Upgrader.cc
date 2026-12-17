@@ -104,8 +104,7 @@ namespace litecore {
                 slice   docID  = getColumnAsSlice(allDocs, 1);
 
                 if ( docID.hasPrefix("_"_sl) ) {
-                    Warn("Skipping doc '%s': Document ID starting with an underscore is not permitted.",
-                         LOG_UD(docID));
+                    Warn("Skipping doc '%s': Document ID starting with an underscore is not permitted.", LOG_UD(docID));
                     continue;
                 }
 

@@ -661,7 +661,7 @@ TEST_CASE("LogEncoder Bad C-string", "[Log]") {
 
 TEST_CASE("Log tagging switch", "[Log]") {
     DEFER { setEnabledLogTags(kDefaultLogTags); };  // restore the default, even if a check fails
-    CHECK(enabledLogTags() == kDefaultLogTags);  // default
+    CHECK(enabledLogTags() == kDefaultLogTags);     // default
     CHECK(kDefaultLogTags == kLogTagUserData);
 
     c4log_setTagging(0);

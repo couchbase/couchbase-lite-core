@@ -849,7 +849,7 @@ C4DocumentObserver* c4docobs_createWithCollection(C4Collection* coll, C4String d
     return tryCatch<unique_ptr<C4DocumentObserver>>(
                    error,
                    [&] {
-                       auto fn = [=](C4DocumentObserver* obs, C4Collection* collection, fleece::slice docID,
+                       auto fn = [=](C4DocumentObserver * obs, C4Collection * collection, fleece::slice docID,
                                      C4SequenceNumber seq)
 #ifndef _MSC_VER
                                // callback passed in by the C4 client is typed as
@@ -861,7 +861,9 @@ C4DocumentObserver* c4docobs_createWithCollection(C4Collection* coll, C4String d
                                // so we’re turning it off.
                                __attribute__((no_sanitize("undefined")))
 #endif
-                       { callback(obs, collection, docID, seq, context); };
+                       {
+                           callback(obs, collection, docID, seq, context);
+                       };
                        return C4DocumentObserver::create(coll, docID, fn);
                    })
             .release();
