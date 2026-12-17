@@ -142,6 +142,9 @@ namespace litecore {
         void      endReadOnlyTransaction() override;
         KeyStore* newKeyStore(const std::string& name, KeyStore::Capabilities) override;
 
+        /// SQL that creates the TEMP union view `all_<tableName>` of a collection's live and deleted tables.
+        static std::string unionViewSQL(const std::string& tableName);
+
         KVMeta getKVMeta(string const& keyStoreName) const;
 
         sequence_t lastSequence(const std::string& keyStoreName) const { return getKVMeta(keyStoreName).lastSequence; }

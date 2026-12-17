@@ -829,6 +829,10 @@ namespace litecore {
         }
 
         forAllOpenCollections([&](C4Collection* coll) {
+            // An invalidated collection (deleted, or created in an aborted transaction) stays in
+            // `_collections` until its next lookup, but its table is gone and `keyStore()` would
+            // throw, so skip it. [CBL-9572]
+            if ( !coll->isValid() ) return;
             if ( slice(asInternal(coll)->keyStore().name()) == srcTracker.name() )
                 asInternal(coll)->externalTransactionCommitted(srcTracker);
         });

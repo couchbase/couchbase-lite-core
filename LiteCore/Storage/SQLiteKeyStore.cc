@@ -93,6 +93,11 @@ namespace litecore {
                       "  expiration INTEGER,"
                       "  extra BLOB);"
                       "CREATE INDEX IF NOT EXISTS \"kv_@_expiration\" ON kv_@ (expiration) WHERE expiration not null"));
+        // Creating a collection's deleted table (again) also needs its union view. This matters when
+        // the tables were rolled back with an aborted transaction, which also drops the TEMP view,
+        // and the cached BothKeyStore is reopened later. The live table is always created first.
+        // [CBL-9572]
+        if ( hasPrefix(_tableName, "kv_del_") ) db().execWithLock(SQLiteDataFile::unionViewSQL(_tableName.substr(7)));
         _uncommitedTable = db().inTransaction();
     }
 
