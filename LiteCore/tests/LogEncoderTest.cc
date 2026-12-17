@@ -736,7 +736,7 @@ TEST_CASE("Log tagging switch publishes prior writes", "[Log]") {
     int           count = 0;  // deliberately not atomic
     vector<int>   seen(kNumReaders, -1);
     {
-        vector<jthread> readers;
+        vector<thread> readers;
         for ( int i = 0; i < kNumReaders; ++i ) {
             readers.emplace_back([&, i] {
                 while ( enabledLogTags() & kLogTagUserData ) {}  // spin until disabled
@@ -746,6 +746,7 @@ TEST_CASE("Log tagging switch publishes prior writes", "[Log]") {
 
         for ( int n = 0; n < kCount; ++n ) ++count;
         c4log_setTagging(0);
+        for ( auto& t : readers ) t.join();
     }  // readers join here
     for ( int v : seen ) CHECK(v == kCount);
 }
