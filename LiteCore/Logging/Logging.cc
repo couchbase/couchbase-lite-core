@@ -48,6 +48,48 @@ namespace litecore {
 
     atomic<LogDomain*> LogDomain::sFirstDomain = nullptr;
 
+#ifdef COUCHBASE_ENTERPRISE
+    // One bit per class, so that one load reads all of them consistently.
+    // Constant-initialized, so it's valid before any static constructor runs.
+    static atomic<LogTags> sEnabledLogTags{kDefaultLogTags};
+
+    // The default ordering, seq_cst: a thread that observes a new value also sees every write made
+    // before it was set.
+    LogTags enabledLogTags() noexcept { return sEnabledLogTags.load(); }
+
+    void setEnabledLogTags(LogTags tags) noexcept { sEnabledLogTags.store(LogTags(tags & kAllLogTags)); }
+
+    void setLogTagsEnabled(LogTags tags, bool enabled) noexcept {
+        if ( enabled ) sEnabledLogTags.fetch_or(tags);
+        else
+            sEnabledLogTags.fetch_and(LogTags(~tags));
+    }
+#endif
+
+    string logTag(LogTag tag, fleece::slice value) {
+        string_view name;
+        if ( enabledLogTags() & tag ) {
+            switch ( tag ) {
+                case kLogTagUserData:
+                    name = "ud";
+                    break;
+                case kLogTagSystemData:
+                    name = "sd";
+                    break;
+                case kLogTagMetadata:
+                    name = "md";
+                    break;
+            }
+        }
+        if ( name.empty() ) return string(value);
+        string result;
+        result.reserve(value.size + 2 * name.size() + 5);
+        result.append("<").append(name).append(">");
+        result.append(string_view(value));
+        result.append("</").append(name).append(">");
+        return result;
+    }
+
     static LogDomain ActorLog_("Actor");
     LogDomain&       ActorLog = ActorLog_;
 

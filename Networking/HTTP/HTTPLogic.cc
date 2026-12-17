@@ -351,7 +351,9 @@ namespace litecore::net {
         // Only the fact of the exchange is logged, never its content: HTTP headers and bodies carry
         // credentials.
         C4LogToAt(kC4WebSocketLog, kC4LogVerbose, "Sending request to %s",
-                  (_lastDisposition == kContinue ? "proxy tunnel" : string(directAddress().url()).c_str()));
+                  (_lastDisposition == kContinue ? "proxy tunnel"
+                   : _proxy                      ? LOG_SD(directAddress().url())
+                                                 : LOG_UD(directAddress().url())));
         if ( socket.write_n(requestToSend()) < 0 || socket.write_n(body) < 0 ) return failure(socket);
         alloc_slice response = socket.readToDelimiter("\r\n\r\n"_sl);
         if ( !response ) return failure(socket);

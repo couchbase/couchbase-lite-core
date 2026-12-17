@@ -98,8 +98,8 @@ namespace litecore::repl {
 
     void DBAccess::setDocRemoteAncestor(C4CollectionSpec const& spec, slice docID, slice revID) {
         if ( !_remoteDBID ) return;
-        logInfo("Updating remote #%u's rev of '%.*s' to %.*s of collection %.*s.%.*s", _remoteDBID, SPLAT(docID),
-                SPLAT(revID), SPLAT(spec.scope), SPLAT(spec.name));
+        logInfo("Updating remote #%s's rev of '%s' to %s of collection %s.%s", LOG_MD(std::to_string(_remoteDBID)),
+                LOG_UD(docID), LOG_MD(revID), LOG_MD(spec.scope), LOG_MD(spec.name));
         try {
             BorrowedCollection      coll(useWriteable(), spec);
             C4Database::Transaction t(coll->getDatabase());
@@ -110,8 +110,8 @@ namespace litecore::repl {
             t.commit();
         } catch ( const exception& x ) {
             C4Error error = C4Error::fromException(x);
-            warn("Failed to update remote #%u's rev of '%.*s' to %.*s: %d/%d", _remoteDBID, SPLAT(docID), SPLAT(revID),
-                 error.domain, error.code);
+            warn("Failed to update remote #%s's rev of '%s' to %s: %d/%d", LOG_MD(std::to_string(_remoteDBID)),
+                 LOG_UD(docID), LOG_MD(revID), error.domain, error.code);
         }
     }
 
@@ -416,17 +416,18 @@ namespace litecore::repl {
                             stringprintf("Failed to find collection '%*s.%*s'.", SPLAT(coll.scope), SPLAT(coll.name))
                                     .c_str());
                 }
-                logDebug("Marking rev '%.*s'.%.*s '%.*s' %.*s (#%" PRIu64 ") as synced to remote db %u",
-                         SPLAT(coll.scope), SPLAT(coll.name), SPLAT(rev->docID), SPLAT(rev->revID),
-                         static_cast<uint64_t>(rev->sequence), remoteDBID());
+                logDebug("Marking rev '%s'.%s '%s' %s (#%s) as synced to remote db %s", LOG_MD(coll.scope),
+                         LOG_MD(coll.name), LOG_UD(rev->docID), LOG_MD(rev->revID),
+                         LOG_MD(std::to_string(static_cast<uint64_t>(rev->sequence))),
+                         LOG_MD(std::to_string(remoteDBID())));
                 try {
                     collection->markDocumentSynced(rev->docID, rev->revID, rev->sequence,
                                                    rev->rejectedByRemote ? 0 : remoteDBID());
                 } catch ( const exception& x ) {
                     C4Error error = C4Error::fromException(x);
-                    warn("Unable to mark '%.*s'.%.*s '%.*s' %.*s (#%" PRIu64 ") as synced; error %d/%d",
-                         SPLAT(coll.scope), SPLAT(coll.name), SPLAT(rev->docID), SPLAT(rev->revID),
-                         (uint64_t)rev->sequence, error.domain, error.code);
+                    warn("Unable to mark '%s'.%s '%s' %s (#%s) as synced; error %d/%d", LOG_MD(coll.scope),
+                         LOG_MD(coll.name), LOG_UD(rev->docID), LOG_MD(rev->revID),
+                         LOG_MD(std::to_string((uint64_t)rev->sequence)), error.domain, error.code);
                 }
             }
             transaction.commit();

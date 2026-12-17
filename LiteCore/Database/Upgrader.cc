@@ -61,7 +61,7 @@ namespace litecore {
         // Top-level method to invoke the upgrader.
         void run() {
             int userVersion = _oldDB.execAndGet("PRAGMA user_version");
-            Log("SCHEMA UPGRADE: Upgrading CBL 1.x database <%s>, user_version=%d)", _oldPath.path().c_str(),
+            Log("SCHEMA UPGRADE: Upgrading CBL 1.x database <%s>, user_version=%d)", LOG_SD(_oldPath.path()),
                 userVersion);
             if ( userVersion < kMinOldUserVersion ) error::_throw(error::DatabaseTooOld);
             else if ( userVersion > kMaxOldUserVersion )
@@ -104,12 +104,12 @@ namespace litecore {
                 slice   docID  = getColumnAsSlice(allDocs, 1);
 
                 if ( docID.hasPrefix("_"_sl) ) {
-                    Warn("Skipping doc '%.*s': Document ID starting with an underscore is not permitted.",
-                         SPLAT(docID));
+                    Warn("Skipping doc '%s': Document ID starting with an underscore is not permitted.",
+                         LOG_UD(docID));
                     continue;
                 }
 
-                Log("Importing doc '%.*s'", SPLAT(docID));
+                Log("Importing doc '%s'", LOG_UD(docID));
                 try {
                     auto defaultColl = _newDB->getDefaultCollection();
                     auto newDoc      = defaultColl->getDocument(docID, false, kDocGetAll);
@@ -244,7 +244,7 @@ namespace litecore {
                 slice revID = asSlice(localDocs.getColumn(1));
                 slice json  = asSlice(localDocs.getColumn(2));
 
-                Log("Importing local doc '%.*s'", SPLAT(docID));
+                Log("Importing local doc '%s'", LOG_UD(docID));
                 Encoder enc;
                 JSONConverter converter(enc);
                 if (!converter.encodeJSON(json)) {
@@ -280,7 +280,7 @@ namespace litecore {
             // Upgrade to a new db:
             auto newConfig = config;
             newConfig.flags |= kC4DB_Create;
-            Log("Upgrader upgrading db <%s>; creating new db at <%s>", path.path().c_str(), newTempPath.path().c_str());
+            Log("Upgrader upgrading db <%s>; creating new db at <%s>", LOG_SD(path.path()), LOG_SD(newTempPath.path()));
             UpgradeDatabase(path, newTempPath, newConfig);
 
             // Move the new db to the real path:

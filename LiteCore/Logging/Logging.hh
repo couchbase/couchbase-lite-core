@@ -12,6 +12,7 @@
 
 #pragma once
 #include "c4Compat.h"
+#include "fleece/slice.hh"
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
@@ -51,6 +52,61 @@ namespace litecore {
 
     /// Text that replaces a secret removed from a log message ("scrubbing").
     static constexpr const char* kLogScrubMarker = "***";
+
+    /// Classes of data that log messages tag, following Sync Gateway's classification.
+    /// Bit flags, combined as \ref LogTags.
+    enum LogTag : uint8_t {
+        /// <ud>: document IDs, contents and property paths, query text, full remote URLs, remote IP
+        /// addresses, names set by people, text sent by the remote, error messages
+        kLogTagUserData = 1 << 0,
+        /// <sd>: this device's network interfaces, IP addresses and proxy settings, file paths,
+        /// OS and device details
+        kLogTagSystemData = 1 << 1,
+        /// <md>: database, scope, collection and index names, generated SQL, remote host names and
+        /// certificates, revision IDs, version vectors, sequences, remote database IDs
+        kLogTagMetadata = 1 << 2,
+    };
+
+    /// A set of \ref LogTag flags.
+    using LogTags = uint8_t;
+
+    static constexpr LogTags kAllLogTags = kLogTagUserData | kLogTagSystemData | kLogTagMetadata;
+
+#ifdef COUCHBASE_ENTERPRISE
+    /// The classes that are enabled at startup, until `c4log_setTagging` replaces the set.
+    static constexpr LogTags kDefaultLogTags = kLogTagUserData;
+
+    /// The classes whose values are tagged in log messages. Global to the process and thread-safe.
+    LogTags enabledLogTags() noexcept;
+
+    /// Enables exactly the classes in `tags`, and disables the others. Bits that aren't a class
+    /// are ignored.
+    /// Thread-safe and sequentially consistent, like \ref setLogTagsEnabled.
+    void setEnabledLogTags(LogTags tags) noexcept;
+
+    /// Enables or disables every class in `tags`, and leaves the others unchanged.
+    /// Thread-safe and sequentially consistent: a thread that observes the new value also sees
+    /// every write the calling thread made before this call.
+    void setLogTagsEnabled(LogTags tags, bool enabled) noexcept;
+#else
+    // Tagging is an Enterprise Edition feature; in Community Edition no class is ever enabled.
+    constexpr LogTags enabledLogTags() noexcept { return 0; }
+#endif
+
+    /// Returns `value`, wrapped in the tags of class `tag` (e.g. "<ud>doc1</ud>") if that class is
+    /// enabled, otherwise unchanged. Reads the switch once, so the tags are always balanced.
+    /// Use it through \ref LOG_UD, \ref LOG_SD and \ref LOG_MD, or directly for strings that are
+    /// built at runtime.
+    std::string logTag(LogTag tag, fleece::slice value);
+
+/// Tag a value in a log message as user data (LOG_UD), system data (LOG_SD) or metadata (LOG_MD).
+/// The value can be anything that converts to a `slice`: a slice, `std::string`, C string, etc.
+/// The result is a C string for a `%s` specifier, e.g.
+///     LogTo(DBLog, "Purging doc '%s.%s'", LOG_MD(collection), LOG_UD(docID));
+/// It points into a temporary that lives until the end of the log statement, so never store it.
+#define LOG_UD(V) (litecore::logTag(litecore::kLogTagUserData, (V)).c_str())
+#define LOG_SD(V) (litecore::logTag(litecore::kLogTagSystemData, (V)).c_str())
+#define LOG_MD(V) (litecore::logTag(litecore::kLogTagMetadata, (V)).c_str())
 
     static constexpr size_t kNumLogLevels = 5;  ///< Number of active levels, Debug...Error
 

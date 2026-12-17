@@ -111,7 +111,7 @@ namespace litecore::repl {
                 } else if ( willLog() ) {
                     alloc_slice firstSeq(changes[0].asArray()[0].toString());
                     alloc_slice lastSeq(changes.get(nChanges - 1).asArray()[0].toString());
-                    logInfo("Received %u changes (seq '%.*s'..'%.*s')", nChanges, SPLAT(firstSeq), SPLAT(lastSeq));
+                    logInfo("Received %u changes (seq '%s'..'%s')", nChanges, LOG_MD(firstSeq), LOG_MD(lastSeq));
                 }
 
                 if ( !proposed ) _db->markRevsSyncedNow();  // make sure foreign ancestors are up to date
@@ -214,9 +214,8 @@ namespace litecore::repl {
                 // SG 3.x adds 2=revoked, 3=revoked+deleted, 4=removal (from channel)
                 // If the removal flag is accompanyied by the deleted flag, we don't purge, c.f. above remark.
                 auto mode = (deletion < 4) ? RevocationMode::kRevokedAccess : RevocationMode::kRemovedFromChannel;
-                logInfo("SG revoked access to rev \"%.*s.%.*s.%.*s/%.*s\" with deletion %lld",
-                        SPLAT(collectionSpec().scope), SPLAT(collectionSpec().name), SPLAT(docID), SPLAT(revID),
-                        deletion);
+                logInfo("SG revoked access to rev \"%s.%s.%s/%s\" with deletion %lld", LOG_MD(collectionSpec().scope),
+                        LOG_MD(collectionSpec().name), LOG_UD(docID), LOG_MD(revID), deletion);
                 revoked.emplace_back(new RevToInsert(docID, revID, mode, collectionSpec(),
                                                      _options->collectionCallbackContext(collectionIndex())));
                 sequences.push_back({RemoteSequence(change[0]), 0});
@@ -252,27 +251,27 @@ namespace litecore::repl {
                     // Passive puller refuses conflicts:
                     encoder.writeRaw("409");
                     sequences[changeIndexes[i]].bodySize = 0;
-                    logDebug("    - '%.*s' #%.*s conflicts with local revision, rejecting", SPLAT(docID), SPLAT(revID));
+                    logDebug("    - '%s' #%s conflicts with local revision, rejecting", LOG_UD(docID), LOG_MD(revID));
                 } else {
                     // OK, I want it!
                     // Append array of ancestor revs I do have (it's already a JSON array):
                     ++requested;
                     slice jsonArray = (anc ? anc.from(1) : "[]"_sl);
                     encoder.writeRaw(jsonArray);
-                    logDebug("    - Requesting '%.*s' #%.*s, I have ancestors %.*s", SPLAT(docID), SPLAT(revID),
-                             SPLAT(jsonArray));
+                    logDebug("    - Requesting '%s' #%s, I have ancestors %s", LOG_UD(docID), LOG_MD(revID),
+                             LOG_MD(jsonArray));
                 }
             } else {
                 // I have an equal or newer revision; ignore this one:
                 // [Implicitly this appends a 0, but we're skipping trailing zeroes.]
                 sequences[changeIndexes[i]].bodySize = 0;
                 if ( status & kRevsAtThisRemote ) {
-                    logDebug("    - Already have '%.*s' %.*s", SPLAT(docID), SPLAT(revID));
+                    logDebug("    - Already have '%s' %s", LOG_UD(docID), LOG_MD(revID));
                 } else {
                     // This means the rev exists but is not marked as the latest from the
                     // remote server, so I better make it so:
-                    logDebug("    - Already have '%.*s' %.*s but need to mark it as remote ancestor", SPLAT(docID),
-                             SPLAT(revID));
+                    logDebug("    - Already have '%s' %s but need to mark it as remote ancestor", LOG_UD(docID),
+                             LOG_MD(revID));
                     _db->setDocRemoteAncestor(collectionSpec(), docID, revID);
                     if ( !passive() ) {
                         auto repl = replicatorIfAny();
@@ -309,15 +308,15 @@ namespace litecore::repl {
             int         status = findProposedChange(docID, revID, parentRevID, currentRevID);
             if ( status == 0 ) {
                 // Accept rev by (lazily) appending a 0:
-                logDebug("    - Accepting proposed change '%.*s' #%.*s with parent %.*s", SPLAT(docID), SPLAT(revID),
-                         SPLAT(parentRevID));
+                logDebug("    - Accepting proposed change '%s' #%s with parent %s", LOG_UD(docID), LOG_MD(revID),
+                         LOG_MD(parentRevID));
                 ++requested;
                 sequences.push_back({RemoteSequence(), max(change[3].asUnsigned(), (uint64_t)1)});
                 // sequences[i].sequence remains null: proposeChanges entries have no sequence ID
             } else {
                 // Reject rev by appending status code:
-                logInfo("Rejecting proposed change '%.*s' #%.*s with parent %.*s (status %d; current rev is %.*s)",
-                        SPLAT(docID), SPLAT(revID), SPLAT(parentRevID), status, SPLAT(currentRevID));
+                logInfo("Rejecting proposed change '%s' #%s with parent %s (status %d; current rev is %s)",
+                        LOG_UD(docID), LOG_MD(revID), LOG_MD(parentRevID), status, LOG_MD(currentRevID));
                 while ( itemsWritten++ < i ) encoder.writeInt(0);
 
                 if ( status == 409 && conflictIncludesRev ) {

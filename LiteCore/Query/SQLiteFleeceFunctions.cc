@@ -639,8 +639,8 @@ namespace litecore {
                 if ( QueryFleeceScope scope(ctx, argv); scope.root ) {
                     errorMsg = encodeVector(ctx, scope.root, dim);
                     if ( errorMsg )
-                        Warn("Updating vector index: Property '%s' %s; ignoring", sqlite3_value_text(argv[1]),
-                             errorMsg);
+                        Warn("Updating vector index: Property '%s' %s; ignoring",
+                             LOG_UD((const char*)sqlite3_value_text(argv[1])), errorMsg);
                 } else {
                     sqlite3_result_null(ctx);  // missing property
                 }

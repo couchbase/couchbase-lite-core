@@ -77,7 +77,7 @@ namespace litecore::repl {
         void removeOldest(RevMap* revMap) {
             auto imin = std::ranges::min_element(*revMap,
                                                  [](auto& a, auto& b) { return a.second.second < b.second.second; });
-            LogDebug(SyncLog, "EchoSet: pruning rev %.*s %.*s", FMTSLICE(imin->first), FMTSLICE(imin->second.first));
+            LogDebug(SyncLog, "EchoSet: pruning rev %s %s", LOG_UD(imin->first), LOG_MD(imin->second.first));
             revMap->erase(imin);
         }
 

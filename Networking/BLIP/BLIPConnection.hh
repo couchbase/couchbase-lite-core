@@ -75,7 +75,7 @@ namespace litecore::blip {
 
         State state() { return _state; }
 
-        std::string loggingIdentifier() const override { return _name; }
+        std::string loggingIdentifier() const override { return logTag(kLogTagUserData, _name); }
 
         /** Exposed only for testing. */
         Retained<websocket::WebSocket> webSocket() const;

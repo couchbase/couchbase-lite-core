@@ -288,7 +288,7 @@ namespace litecore::blip {
 
             _bodyAsFleece = FLData_ConvertJSON({_body.buf, _body.size}, nullptr);
             if ( !_bodyAsFleece && _body != "null"_sl )
-                Warn("MessageIn::JSONBody: Body does not contain valid JSON: %.*s", SPLAT(_body));
+                Warn("MessageIn::JSONBody: Body does not contain valid JSON: %s", LOG_UD(_body));
         }
         return fleece::ValueFromData(_bodyAsFleece);
     }

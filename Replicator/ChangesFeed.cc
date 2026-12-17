@@ -87,7 +87,7 @@ namespace litecore::repl {
     }
 
     void ChangesFeed::getHistoricalChanges(Changes& changes, unsigned limit) {
-        logVerbose("Reading up to %u local changes since #%" PRIu64, limit, (uint64_t)_maxSequence);
+        logVerbose("Reading up to %u local changes since #%s", limit, LOG_MD(std::to_string((uint64_t)_maxSequence)));
 
         // Run a by-sequence enumerator to find the changed docs:
         C4EnumeratorOptions options = kC4DefaultEnumeratorOptions;
@@ -117,8 +117,8 @@ namespace litecore::repl {
     }
 
     void ChangesFeed::getObservedChanges(Changes& changes, unsigned limit) {
-        logVerbose("Asking DB observer for %u new changes since sequence #%" PRIu64 " ...", limit,
-                   (uint64_t)_maxSequence);
+        logVerbose("Asking DB observer for %u new changes since sequence #%s ...", limit,
+                   LOG_MD(std::to_string((uint64_t)_maxSequence)));
         static constexpr uint32_t  kMaxChanges = 100;
         C4DatabaseObserver::Change c4changes[kMaxChanges];
         C4CollectionObservation    nextObservation;
@@ -131,8 +131,9 @@ namespace litecore::repl {
             uint32_t nChanges = nextObservation.numChanges;
             if ( nChanges == 0 ) break;
 
-            logVerbose("Observed %u db changes #%" PRIu64 " ... #%" PRIu64, nChanges, (uint64_t)c4changes[0].sequence,
-                       (uint64_t)c4changes[nChanges - 1].sequence);
+            logVerbose("Observed %u db changes #%s ... #%s", nChanges,
+                       LOG_MD(std::to_string((uint64_t)c4changes[0].sequence)),
+                       LOG_MD(std::to_string((uint64_t)c4changes[nChanges - 1].sequence)));
 
             // Copy the changes into a vector of RevToSend:
             C4DatabaseObserver::Change* c4change        = &c4changes[0];
@@ -197,7 +198,7 @@ namespace litecore::repl {
     Retained<RevToSend> ChangesFeed::makeRevToSend(C4DocumentInfo& info, C4DocEnumerator* e) {
         _maxSequence = info.sequence;
         if ( info.expiration > C4Timestamp::None && info.expiration < c4_now() ) {
-            logVerbose("'%.*s' is expired; not pushing it", SPLAT(info.docID));
+            logVerbose("'%s' is expired; not pushing it", LOG_UD(info.docID));
             return nullptr;  // skip rev: expired
             // skip rev: checkpoint says we already pushed it before
         } else if ( (_options->isActive() && _checkpointer->isSequenceCompleted(info.sequence)) ||
@@ -246,7 +247,7 @@ namespace litecore::repl {
                                                              doc->selectedRev().revID, doc->selectedRev().flags,
                                                              doc->getProperties(),
                                                              _options->collectionCallbackContext(_collectionIndex)) ) {
-                    logVerbose("Doc '%.*s' rejected by push filter", SPLAT(doc->docID()));
+                    logVerbose("Doc '%s' rejected by push filter", LOG_UD(doc->docID()));
                     return false;  // skip rev: rejected by push filter
                 }
             }
@@ -280,7 +281,7 @@ namespace litecore::repl {
         auto& dbAccess = (DBAccess&)_db;
         Assert(dbAccess.remoteDBID());
         alloc_slice foreignAncestor = dbAccess.getDocRemoteAncestor(doc);
-        logDebug("remoteRevID of '%.*s' is %.*s", SPLAT(doc->docID()), SPLAT(foreignAncestor));
+        logDebug("remoteRevID of '%s' is %.*s", LOG_UD(doc->docID()), SPLAT(foreignAncestor));
         if ( foreignAncestor == slice(doc->revID()) ) return false;  // skip this rev: it's already on the peer
         if ( foreignAncestor && !_usingVersionVectors && doc->revisionHasAncestor(foreignAncestor, doc->revID()) ) {
             if ( !_options->isActive() ) {
@@ -303,7 +304,7 @@ namespace litecore::repl {
         // i.e don't echo changes back to the peer we got them from in the first place!
         // It's not harmful, but it's wasteful.
         if ( _db.echoCanceler.revIsEchoed(_collectionIndex, info.docID, info.revID) ) {
-            logVerbose("Ignoring echo of pulled '%.*s' %.*s", SPLAT(info.docID), SPLAT(info.revID));
+            logVerbose("Ignoring echo of pulled '%s' %s", LOG_UD(info.docID), LOG_MD(info.revID));
             return false;
         }
         return true;

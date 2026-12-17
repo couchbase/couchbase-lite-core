@@ -73,8 +73,8 @@ namespace litecore {
                                                " body BLOB NOT NULL ON CONFLICT IGNORE) "
                                                "WITHOUT ROWID");
         if ( !db().schemaExistsWithSQL(predTableName, "table", predTableName, sql) ) {
-            LogTo(QueryLog, "Creating predictive table '%s' on %s", predTableName.c_str(),
-                  expression->toJSONString().c_str());
+            LogTo(QueryLog, "Creating predictive table '%s' on %s", LOG_MD(predTableName),
+                  LOG_MD(expression->toJSONString()));
             // Capture the SQL of the `predict(...)` call, _before_ creating the table.
             // (If we created the table first, the query translator would generate SQL that used it!)
             string predictExpr = qp.expressionSQL((FLValue)expression);
@@ -82,7 +82,7 @@ namespace litecore {
             string triggerPredictExpr = qp.expressionSQL((FLValue)expression);
 
             // Create the index-table:
-            LogTo(QueryLog, "Creating predictive index table: %s", sql.c_str());
+            LogTo(QueryLog, "Creating predictive index table: %s", LOG_MD(sql));
             db().exec(sql);
 
             // Populate the index-table with data from existing documents:
@@ -90,7 +90,7 @@ namespace litecore {
                                         << " (docid, body) "
                                            "SELECT rowid, "
                                         << predictExpr << "FROM " << q_kvTableName << " as _doc WHERE (flags & 1) = 0");
-            LogTo(QueryLog, "Populating predictive index table: %s", sql.c_str());
+            LogTo(QueryLog, "Populating predictive index table: %s", LOG_MD(sql));
             db().exec(sql);
 
             // Set up triggers to keep the index-table up to date

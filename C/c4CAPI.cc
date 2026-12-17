@@ -307,7 +307,7 @@ bool c4coll_purgeDoc(C4Collection* coll, C4String docID, C4Error* C4NULLABLE out
     try {
         if ( coll->purgeDocument(docID) ) {
             C4CollectionSpec spec = c4coll_getSpec(coll);
-            Log("Purge doc \"%.*s.%.*s.%.*s\"", SPLAT(spec.scope), SPLAT(spec.name), SPLAT(docID));
+            Log("Purge doc \"%s.%s.%s\"", LOG_MD(spec.scope), LOG_MD(spec.name), LOG_UD(docID));
             return true;
         } else
             c4error_return(LiteCoreDomain, kC4ErrorNotFound, {}, outError);
@@ -341,7 +341,7 @@ C4Timestamp c4coll_nextDocExpiration(C4Collection* coll) noexcept {
 int64_t c4coll_purgeExpiredDocs(C4Collection* coll, C4Error* C4NULLABLE outError) noexcept {
     returnIfCollectionInvalid(coll, outError, 0);
     C4CollectionSpec spec = c4coll_getSpec(coll);
-    Log("Purge expired docs in collection \"%.*s.%.*s\"", SPLAT(spec.scope), SPLAT(spec.name));
+    Log("Purge expired docs in collection \"%s.%s\"", LOG_MD(spec.scope), LOG_MD(spec.name));
     return tryCatch<int64_t>(outError, [=] { return coll->purgeExpiredDocs(); });
 }
 
@@ -849,7 +849,7 @@ C4DocumentObserver* c4docobs_createWithCollection(C4Collection* coll, C4String d
     return tryCatch<unique_ptr<C4DocumentObserver>>(
                    error,
                    [&] {
-                       auto fn = [=](C4DocumentObserver * obs, C4Collection * collection, fleece::slice docID,
+                       auto fn = [=](C4DocumentObserver* obs, C4Collection* collection, fleece::slice docID,
                                      C4SequenceNumber seq)
 #ifndef _MSC_VER
                                // callback passed in by the C4 client is typed as
@@ -861,9 +861,7 @@ C4DocumentObserver* c4docobs_createWithCollection(C4Collection* coll, C4String d
                                // so we’re turning it off.
                                __attribute__((no_sanitize("undefined")))
 #endif
-                       {
-                           callback(obs, collection, docID, seq, context);
-                       };
+                       { callback(obs, collection, docID, seq, context); };
                        return C4DocumentObserver::create(coll, docID, fn);
                    })
             .release();

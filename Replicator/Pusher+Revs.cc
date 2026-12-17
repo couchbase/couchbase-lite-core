@@ -81,8 +81,9 @@ namespace litecore::repl {
     void Pusher::sendRevision(Retained<RevToSend> request) {
         if ( !connected() ) return;
 
-        logVerbose("Sending rev '%.*s' #%.*s (seq #%" PRIu64 ") [%u/%u]", SPLAT(request->docID), SPLAT(request->revID),
-                   (uint64_t)request->sequence, _revisionsInFlight, _options->maxRevsInFlight());
+        logVerbose("Sending rev '%s' #%s (seq #%s) [%u/%u]", LOG_UD(request->docID), LOG_MD(request->revID),
+                   LOG_MD(std::to_string((uint64_t)request->sequence)), _revisionsInFlight,
+                   _options->maxRevsInFlight());
 
         // Get the document & revision:
         C4Error              c4err = {};
@@ -117,7 +118,7 @@ namespace litecore::repl {
         // Encrypt any encryptable properties
         MutableDict encryptedRoot;
         if ( root && MayContainPropertiesToEncrypt(doc->getRevisionBody()) ) {
-            logVerbose("Encrypting properties in doc '%.*s'", SPLAT(request->docID));
+            logVerbose("Encrypting properties in doc '%s'", LOG_UD(request->docID));
             encryptedRoot = EncryptDocumentProperties(request->collectionSpec, request->docID, root,
                                                       _options->propertyEncryptor, _options->callbackContext, &c4err);
             if ( encryptedRoot ) {
@@ -181,8 +182,8 @@ namespace litecore::repl {
                 alloc_slice ts        = findTombstoneOfAncestor(doc, remoteRevID, request->maxHistory);
                 msg["deleted_branch"] = ts;
                 if ( request->noConflicts ) {
-                    warn("Sending conflicting 'rev' with '%.*s' #%.*s (server has #%.*s). Tombstone is %.*s",
-                         SPLAT(request->docID), SPLAT(effectiveRevID), SPLAT(remoteRevID), SPLAT(ts));
+                    warn("Sending conflicting 'rev' with '%s' #%s (server has #%s). Tombstone is %s",
+                         LOG_UD(request->docID), LOG_MD(effectiveRevID), LOG_MD(remoteRevID), LOG_MD(ts));
                 }
             } else if ( request->noConflicts )
                 msg["noconflicts"_sl] = true;
@@ -210,7 +211,7 @@ namespace litecore::repl {
                     bodyEncoder.writeValue(root);
                 }
             }
-            logVerbose("Transmitting 'rev' message with '%.*s' #%.*s", SPLAT(request->docID), SPLAT(effectiveRevID));
+            logVerbose("Transmitting 'rev' message with '%s' #%s", LOG_UD(request->docID), LOG_MD(effectiveRevID));
             sendRequest(msg, [this, request](const MessageProgress& progress) { onRevProgress(request, progress); });
             increment(_revisionsInFlight);
 
@@ -221,8 +222,8 @@ namespace litecore::repl {
             else if ( c4err.domain == LiteCoreDomain && c4err.code == kC4ErrorNotFound )
                 blipError = 404;
             else {
-                warn("sendRevision: Couldn't get rev '%.*s' %.*s from db: %s", SPLAT(request->docID),
-                     SPLAT(request->revID), c4err.description().c_str());
+                warn("sendRevision: Couldn't get rev '%s' %s from db: %s", LOG_UD(request->docID),
+                     LOG_MD(request->revID), logDescription(c4err).c_str());
                 blipError = 500;
             }
             msg["error"_sl] = blipError;
@@ -241,8 +242,8 @@ namespace litecore::repl {
                 doneWithRev(rev, false, false);
                 break;
             case MessageProgress::kAwaitingReply:
-                logDebug("Transmitted 'rev' %.*s #%.*s (seq #%" PRIu64 ")", SPLAT(rev->docID), SPLAT(rev->revID),
-                         static_cast<uint64_t>(rev->sequence));
+                logDebug("Transmitted 'rev' %s #%s (seq #%s)", LOG_UD(rev->docID), LOG_MD(rev->revID),
+                         LOG_MD(std::to_string(static_cast<uint64_t>(rev->sequence))));
                 decrement(_revisionsInFlight);
                 increment(_revisionBytesAwaitingReply, progress.bytesSent);
                 maybeSendMoreRevs();
@@ -257,8 +258,8 @@ namespace litecore::repl {
 
                     if ( synced ) {
                         if ( progress.reply->boolProperty("noop") ) rev->alreadyExisted = true;
-                        logVerbose("Completed rev %.*s #%.*s (seq #%" PRIu64 ")", SPLAT(rev->docID), SPLAT(rev->revID),
-                                   (uint64_t)rev->sequence);
+                        logVerbose("Completed rev %s #%s (seq #%s)", LOG_UD(rev->docID), LOG_MD(rev->revID),
+                                   LOG_MD(std::to_string((uint64_t)rev->sequence)));
                         finishedDocument(rev);
                     } else {
                         // Handle an error received from the peer:
@@ -284,9 +285,10 @@ namespace litecore::repl {
                             }
                         }
 
-                        logError("Got %-serror response to rev '%.*s' #%.*s (seq #%" PRIu64 "): %.*s %d '%.*s'",
-                                 (completed ? "" : "transient "), SPLAT(rev->docID), SPLAT(rev->revID),
-                                 (uint64_t)rev->sequence, SPLAT(err.domain), err.code, SPLAT(err.message));
+                        logError("Got %-serror response to rev '%s' #%s (seq #%s): %.*s %d '%s'",
+                                 (completed ? "" : "transient "), LOG_UD(rev->docID), LOG_MD(rev->revID),
+                                 LOG_MD(std::to_string((uint64_t)rev->sequence)), SPLAT(err.domain), err.code,
+                                 LOG_UD(err.message));
                         if ( completed && c4err.code == 403 ) {
                             rev->rejectedByRemote = true;
                             _db->markRevSynced(rev);
@@ -322,7 +324,7 @@ namespace litecore::repl {
     // This RevToSend has been obsoleted by a newer one; mark the sequence as complete and set `*c4Err` to
     // a 410 Gone error. (Common subroutine of sendRevision & shouldRetryConflictWithNewerAncestor.)
     void Pusher::revToSendIsObsolete(const RevToSend& request, C4Error* c4err) {
-        logInfo("Revision '%.*s' #%.*s is obsolete; not sending it", SPLAT(request.docID), SPLAT(request.revID));
+        logInfo("Revision '%s' #%s is obsolete; not sending it", LOG_UD(request.docID), LOG_MD(request.revID));
         if ( !passive() ) _checkpointer.completedSequence(request.sequence);
         if ( c4err ) *c4err = {WebSocketDomain, 410};  // Gone
     }
@@ -385,8 +387,8 @@ namespace litecore::repl {
         if ( willLog(LogLevel::Verbose) ) {
             alloc_slice old(ancestor.toJSON());
             alloc_slice nuu(root.toJSON());
-            logVerbose("Encoded revision as delta, saving %zu bytes:\n\told = %.*s\n\tnew = %.*s\n\tDelta = %.*s",
-                       nuu.size - delta.size, SPLAT(old), SPLAT(nuu), SPLAT(delta));
+            logVerbose("Encoded revision as delta, saving %zu bytes:\n\told = %s\n\tnew = %s\n\tDelta = %s",
+                       nuu.size - delta.size, LOG_UD(old), LOG_UD(nuu), LOG_UD(delta));
         }
 #ifdef LITECORE_CPPTEST
         slice cbl_4499_errDoc = "cbl-4499_doc-001"_sl;
@@ -411,7 +413,7 @@ namespace litecore::repl {
 
                 auto lastSeq = _checkpointer.localMinSequence();
                 if ( uint64_t(lastSeq) / 1000 > uint64_t(_lastSequenceLogged) / 1000 || willLog(LogLevel::Verbose) )
-                    logInfo("Checkpoint now %s", _checkpointer.to_string().c_str());
+                    logInfo("Checkpoint now %s", LOG_MD(_checkpointer.to_string()));
                 _lastSequenceLogged = lastSeq;
             }
             if ( synced ) _db->markRevSynced(const_cast<RevToSend*>(rev));
@@ -422,8 +424,8 @@ namespace litecore::repl {
         _pushingDocs.erase(rev->docID);
         if ( newRev ) {
             if ( synced && getForeignAncestors() ) newRev->remoteAncestorRevID = rev->revID;
-            logVerbose("Now that '%.*s' %.*s is done, propose %.*s (remote %.*s) ...", SPLAT(rev->docID),
-                       SPLAT(rev->revID), SPLAT(newRev->revID), SPLAT(newRev->remoteAncestorRevID));
+            logVerbose("Now that '%s' %s is done, propose %s (remote %s) ...", LOG_UD(rev->docID), LOG_MD(rev->revID),
+                       LOG_MD(newRev->revID), LOG_MD(newRev->remoteAncestorRevID));
             bool ok = false;
             if ( synced && getForeignAncestors() && !_db->usingVersionVectors()
                  && C4Document::getRevIDGeneration(newRev->revID) <= C4Document::getRevIDGeneration(rev->revID) ) {
@@ -436,12 +438,11 @@ namespace litecore::repl {
                 }
             }
             if ( !ok ) {
-                logVerbose("   ... nope, decided not to propose '%.*s' %.*s", SPLAT(newRev->docID),
-                           SPLAT(newRev->revID));
+                logVerbose("   ... nope, decided not to propose '%s' %s", LOG_UD(newRev->docID), LOG_MD(newRev->revID));
                 _checkpointer.completedSequence(newRev->sequence);
             }
         } else {
-            logDebug("Done pushing '%.*s' %.*s", SPLAT(rev->docID), SPLAT(rev->revID));
+            logDebug("Done pushing '%s' %s", LOG_UD(rev->docID), LOG_MD(rev->revID));
         }
     }
 

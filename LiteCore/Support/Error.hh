@@ -151,6 +151,11 @@ namespace litecore {
         return a.domain == error::LiteCore && a.code == code;
     }
 
+    /** Like `C4Error::description()`, but for log messages: the error message is tagged as user data,
+        while the domain and code stay readable. Don't return it to the app.
+        This is implemented in c4Error.cc. */
+    std::string logDescription(const C4Error&);
+
 // Like C assert() but throws a `AssertionFailed` exception instead of aborting.
 // Optionally you can add a custom message argument, which can be a printf-style format string.
 #ifdef __FILE_NAME__

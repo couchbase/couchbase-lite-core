@@ -257,7 +257,7 @@ namespace litecore::crypto {
 
         string subjectName(subjectParams.subjectName);
         string issuerName = issuerCert ? string(issuerCert->subjectName()) : string(subjectParams.subjectName);
-        LogTo(TLSLogDomain, "Signing X.509 cert for '%s', as issuer '%s'", subjectName.c_str(), issuerName.c_str());
+        LogTo(TLSLogDomain, "Signing X.509 cert for '%s', as issuer '%s'", LOG_UD(subjectName), LOG_UD(issuerName));
         // Format the dates:
         auto         now = floor<seconds>(system_clock::now()) - 60s;
         auto         exp = now + seconds(issuerParams.validity_secs);
@@ -461,7 +461,7 @@ namespace litecore::crypto {
         DEFER { mbedtls_x509write_csr_free(&csr); };
 
         string subjectName(params.subjectName);
-        LogTo(TLSLogDomain, "Creating X.509 cert request for '%s'", subjectName.c_str());
+        LogTo(TLSLogDomain, "Creating X.509 cert request for '%s'", LOG_UD(subjectName));
 
         // Set certificate attributes:
         mbedtls_x509write_csr_set_key(&csr, subjectKey->context());

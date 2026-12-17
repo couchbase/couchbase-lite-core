@@ -314,7 +314,7 @@ namespace litecore {
         DebugAssert(key.size > 0);
         DebugAssert(!_capabilities.sequences);
         if ( db().willLog(LogLevel::Verbose) && name() != "default" )
-            db()._logVerbose("KeyStore(%-s) set '%.*s'", name().c_str(), SPLAT(key));
+            db()._logVerbose("KeyStore(%s) set '%s'", LOG_MD(name()), LOG_UD(key));
 
         enum { KeyParam = 1, VersionParam, BodyParam };
 
@@ -402,7 +402,7 @@ namespace litecore {
             stmt->bind(SequenceParam, (long long)seq);
 
             if ( db().willLog(LogLevel::Verbose) && name() != "default" )
-                db()._logVerbose("KeyStore(%-s) %s %.*s", name().c_str(), opName, SPLAT(rec.key));
+                db()._logVerbose("KeyStore(%s) %s %s", LOG_MD(name()), opName, LOG_UD(rec.key));
 
             UsingStatement u(*stmt);
             int            status;
@@ -444,7 +444,8 @@ namespace litecore {
     bool SQLiteKeyStore::del(slice key, ExclusiveTransaction&, sequence_t seq, std::optional<uint64_t> subseq) {
         Assert(key);
         SQLite::Statement* stmt;
-        db()._logVerbose("SQLiteKeyStore(%s) del key '%.*s' seq %" PRIu64, _name.c_str(), SPLAT(key), (uint64_t)seq);
+        db()._logVerbose("SQLiteKeyStore(%s) del key '%s' seq %s", LOG_MD(_name), LOG_UD(key),
+                         LOG_MD(std::to_string((uint64_t)seq)));
         if ( seq != 0_seq ) {
             if ( subseq ) {
                 stmt = &compileCached("DELETE FROM kv_@ WHERE key=? AND sequence=?"
@@ -512,7 +513,7 @@ namespace litecore {
         string sql = CONCAT("CREATE TRIGGER \"" << triggerName << "::" << triggerSuffix << "\" " << operation << " ON "
                                                 << (parentTable.empty() ? quotedTableName() : parentTable) << " "
                                                 << when << ' ' << " BEGIN " << statements << "; END");
-        LogTo(QueryLog, "    ...for index: %s", sql.c_str());
+        LogTo(QueryLog, "    ...for index: %s", LOG_MD(sql));
         db().exec(sql);
     }
 
@@ -575,7 +576,7 @@ namespace litecore {
         stmt.bindNoCopy(2, (const char*)key.buf, (int)key.size);
         bool ok = stmt.exec() > 0;
         if ( ok )
-            db()._logVerbose("SQLiteKeyStore(%s) set expiration of '%.*s' to %" PRIu64, _name.c_str(), SPLAT(key),
+            db()._logVerbose("SQLiteKeyStore(%s) set expiration of '%s' to %" PRIu64, LOG_MD(_name), LOG_UD(key),
                              (uint64_t)expTime);
         return ok;
     }

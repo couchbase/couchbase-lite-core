@@ -115,7 +115,7 @@ namespace litecore::repl {
             connection().setParentObjectRef(getObjectRef());
             db->setParentObjectRef(getObjectRef());
 
-            _loggingID  = string(db->useLocked()->getPath()) + " " + _loggingID;
+            _loggingID  = logTag(kLogTagSystemData, db->useLocked()->getPath()) + " " + _loggingID;
             _importance = 2;
 
 #ifdef LITECORE_CPPTEST
@@ -180,7 +180,7 @@ namespace litecore::repl {
             if ( goOn ) { getCollections(); }
         } catch ( ... ) {
             C4Error err = C4Error::fromCurrentException();
-            logError("Failed to start replicator: %s", err.description().c_str());
+            logError("Failed to start replicator: %s", logDescription(err).c_str());
             gotError(err);
             stop();
             _weakConnectionDelegateThis = nullptr;
@@ -531,7 +531,7 @@ namespace litecore::repl {
         Worker::onError(error);
         for ( const StoppingErrorEntry& stoppingErr : StoppingErrors ) {
             if ( stoppingErr.err == error ) {
-                string message = error.description();
+                string message = logDescription(error);
                 if ( stoppingErr.isFatal ) {
                     logError("Stopping due to fatal error: %s", message.c_str());
                     _disconnect(websocket::kCloseAppPermanent, stoppingErr.msg);
@@ -579,8 +579,8 @@ namespace litecore::repl {
     }
 
     void Replicator::endedDocument(ReplicatedRev* d) {
-        logInfo("documentEnded (%-s) %.*s %.*s flags=%02x (%d/%d)", (d->dir() == Dir::kPushing ? "push" : "pull"),
-                SPLAT(d->docID), SPLAT(d->revID), d->flags, d->error.domain, d->error.code);
+        logInfo("documentEnded (%-s) %s %s flags=%02x (%d/%d)", (d->dir() == Dir::kPushing ? "push" : "pull"),
+                LOG_UD(d->docID), LOG_MD(d->revID), d->flags, d->error.domain, d->error.code);
         d->trim();  // free up unneeded stuff
         if ( _delegate ) {
             if ( d->isWarning && (d->flags & kRevIsConflict) ) {
@@ -648,8 +648,8 @@ namespace litecore::repl {
     }
 
     void Replicator::_onClose(Connection::CloseStatus status, Connection::State state) {
-        logInfo("Connection closed with %-s %d: \"%.*s\" (state=%d->%d)", status.reasonName(), status.code,
-                SPLAT(status.message), _connectionState, state);
+        logInfo("Connection closed with %-s %d: \"%s\" (state=%d->%d)", status.reasonName(), status.code,
+                LOG_UD(status.message), _connectionState, state);
         Signpost::mark(Signpost::replicatorDisconnect, uintptr_t(this));
 
         bool closedByPeer = (_connectionState != Connection::kClosing);
@@ -696,11 +696,11 @@ namespace litecore::repl {
     void Replicator::_onRequestReceived(Retained<MessageIn> msg) {
         auto collection = (CollectionIndex)msg->intProperty(kCollectionProperty, kNotCollectionIndex);
         if ( collection == kNotCollectionIndex )
-            warn("Received unrecognized BLIP request #%" PRIu64 "(collection: none) with Profile '%.*s', %zu bytes",
-                 msg->number(), SPLAT(msg->property("Profile"_sl)), msg->body().size);
+            warn("Received unrecognized BLIP request #%" PRIu64 "(collection: none) with Profile '%s', %zu bytes",
+                 msg->number(), LOG_UD(msg->property("Profile"_sl)), msg->body().size);
         else
-            warn("Received unrecognized BLIP request #%" PRIu64 "(collection: %u) with Profile '%.*s', %zu bytes",
-                 msg->number(), collection, SPLAT(msg->property("Profile"_sl)), msg->body().size);
+            warn("Received unrecognized BLIP request #%" PRIu64 "(collection: %u) with Profile '%s', %zu bytes",
+                 msg->number(), collection, LOG_UD(msg->property("Profile"_sl)), msg->body().size);
         msg->notHandled();
     }
 
@@ -713,8 +713,8 @@ namespace litecore::repl {
             auto db = _db->useWriteable();
             if ( sub.checkpointer->read(db, reset) ) {
                 auto remote = sub.checkpointer->remoteMinSequence();
-                cLogInfo(coll, "Read local checkpoint '%.*s': %.*s", SPLAT(sub.checkpointer->initialCheckpointID()),
-                         SPLAT(sub.checkpointer->checkpointJSON()));
+                cLogInfo(coll, "Read local checkpoint '%.*s': %s", SPLAT(sub.checkpointer->initialCheckpointID()),
+                         LOG_MD(sub.checkpointer->checkpointJSON()));
                 sub.hadLocalCheckpoint = true;
             } else if ( reset ) {
                 cLogInfo(coll, "Ignoring local checkpoint ('reset' option is set)");
@@ -759,14 +759,14 @@ namespace litecore::repl {
             if ( response->isError() ) {
                 auto err = response->getError();
                 if ( !(err.domain == "HTTP"_sl && err.code == 404) ) return gotError(response);
-                cLogInfo(coll, "No remote checkpoint '%.*s'", SPLAT(sub.remoteCheckpointRevID));
+                cLogInfo(coll, "No remote checkpoint '%s'", LOG_MD(sub.remoteCheckpointRevID));
 
                 sub.remoteCheckpointRevID.reset();
             } else {
                 remoteCheckpoint.readJSON(response->body());
                 sub.remoteCheckpointRevID = response->property("rev"_sl);
-                cLogInfo(coll, "Received remote checkpoint (rev='%.*s'): %.*s", SPLAT(sub.remoteCheckpointRevID),
-                         SPLAT(response->body()));
+                cLogInfo(coll, "Received remote checkpoint (rev='%s'): %s", LOG_MD(sub.remoteCheckpointRevID),
+                         LOG_UD(response->body()));
             }
             sub.remoteCheckpointReceived = true;
 
@@ -897,8 +897,8 @@ namespace litecore::repl {
                         if ( !checkpointrevid ) checkpointrevid = dict["rev"];
                         sub.remoteCheckpointRevID = checkpointrevid.asString();
                         DebugAssert(!!sub.remoteCheckpointRevID);
-                        cLogInfo(i, "Received remote checkpoint (rev='%.*s'): %.*s", SPLAT(sub.remoteCheckpointRevID),
-                                 SPLAT(dict.toString()));
+                        cLogInfo(i, "Received remote checkpoint (rev='%s'): %s", LOG_MD(sub.remoteCheckpointRevID),
+                                 LOG_UD(dict.toString()));
                     }
                 }
 
@@ -941,8 +941,8 @@ namespace litecore::repl {
 
         alloc_slice json = std::move(sub.checkpointJSONToSave);
 
-        cLogVerbose(coll, "Saving remote checkpoint '%.*s' over rev='%.*s': %.*s ...", SPLAT(sub.remoteCheckpointDocID),
-                    SPLAT(sub.remoteCheckpointRevID), SPLAT(json));
+        cLogVerbose(coll, "Saving remote checkpoint '%.*s' over rev='%s': %s ...", SPLAT(sub.remoteCheckpointDocID),
+                    LOG_MD(sub.remoteCheckpointRevID), LOG_MD(json));
         Assert(sub.remoteCheckpointReceived);
         Assert(json);
 
@@ -974,15 +974,14 @@ namespace litecore::repl {
             } else {
                 // Remote checkpoint saved, so update local one:
                 sub.remoteCheckpointRevID = response->property("rev"_sl);
-                cLogInfo(coll, "Saved remote checkpoint '%.*s' as rev='%.*s'", SPLAT(sub.remoteCheckpointDocID),
-                         SPLAT(sub.remoteCheckpointRevID));
+                cLogInfo(coll, "Saved remote checkpoint '%.*s' as rev='%s'", SPLAT(sub.remoteCheckpointDocID),
+                         LOG_MD(sub.remoteCheckpointRevID));
 
                 try {
                     auto db = _db->useWriteable();
                     _db->markRevsSyncedNow(db);
                     sub.checkpointer->write(db, json);
-                    cLogInfo(coll, "Saved local checkpoint '%.*s': %.*s", SPLAT(sub.remoteCheckpointDocID),
-                             SPLAT(json));
+                    cLogInfo(coll, "Saved local checkpoint '%.*s': %s", SPLAT(sub.remoteCheckpointDocID), LOG_MD(json));
                 } catch ( ... ) { gotError(C4Error::fromCurrentException()); }
                 sub.checkpointer->saveCompleted();
             }
@@ -1289,7 +1288,7 @@ namespace litecore::repl {
         // All _checkpointer's share the same key.
         key                   = _subRepls[0].checkpointer->remoteDBIDString();
         C4RemoteID remoteDBID = _db->lookUpRemoteDBID(key);
-        logVerbose("Remote-DB ID %u found for target <%.*s>", remoteDBID, SPLAT(key));
+        logVerbose("Remote-DB ID %s found for target <%s>", LOG_MD(std::to_string(remoteDBID)), LOG_UD(key));
     }
 
     void Replicator::delegateCollectionSpecificMessageToWorker(Retained<blip::MessageIn> request) {

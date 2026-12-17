@@ -37,7 +37,7 @@ namespace litecore {
                     if ( ctx ) (*(CollationContextVector*)pContexts).push_back(std::move(ctx));
                 }
             } catch ( std::runtime_error& x ) {
-                Warn("Exception registering a collator: %s", x.what());
+                Warn("Exception registering a collator: %s", LOG_UD(x.what()));
             } catch ( ... ) { Warn("Unexpected unknown exception registering a collator"); }
         });
     }

@@ -201,7 +201,7 @@ namespace litecore {
 
     // Parses `extra` column as an old-style RevTree and adds the revisions.
     void VectorRecord::importRevTree(alloc_slice body, alloc_slice extra) {
-        LogToAt(DBLog, Verbose, "VectorRecord: importing '%.*s' as RevTree", SPLAT(docID()));
+        LogToAt(DBLog, Verbose, "VectorRecord: importing '%s' as RevTree", LOG_UD(docID()));
         bool wasChanged = _changed;
         _extraDoc       = fleece::Doc(extra, kFLTrustedDontParse, sharedKeys());
         RevTree    revTree(body, extra, sequence());
@@ -261,7 +261,7 @@ namespace litecore {
         Record rec = _store.get(_sequence, which);
         if ( !rec.exists() ) return false;
 
-        LogToAt(DBLog, Verbose, "VectorRecord: Loading more data (which=%d) of '%.*s'", int(which), SPLAT(docID()));
+        LogToAt(DBLog, Verbose, "VectorRecord: Loading more data (which=%d) of '%s'", int(which), LOG_UD(docID()));
         auto oldWhich = _whichContent;
         _whichContent = which;
         if ( which >= kCurrentRevOnly && oldWhich < kCurrentRevOnly ) readRecordBody(rec.body());
@@ -487,7 +487,7 @@ namespace litecore {
     }
 
     void VectorRecord::setLastLegacyRevID(revid revID) {
-        LogToAt(DBLog, Verbose, "Doc %.*s saving legacy revID '%s'", FMTSLICE(_docID), revID.str().c_str());
+        LogToAt(DBLog, Verbose, "Doc %s saving legacy revID '%s'", LOG_UD(_docID), LOG_MD(revID.str()));
         requireRemotes();
         mutableRevisionDict(RemoteID::Local)[kLegacyRevIDKey].setData(revID);
     }
@@ -555,7 +555,7 @@ namespace litecore {
             generatedRev = generateVersionVector(revID, versionClock);
             revID        = revid(generatedRev);
             setRevID(revID);
-            LogTo(DBLog, "Doc %.*s generated revID '%s'", FMTSLICE(_docID), revID.str().c_str());
+            LogTo(DBLog, "Doc %s generated revID '%s'", LOG_UD(_docID), LOG_MD(revID.str()));
         }
 
         if ( _savedRevID ) {

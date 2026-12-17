@@ -202,8 +202,8 @@ namespace litecore {
 
             // (Don't update _rec body or extra, because it'd invalidate all the inner pointers from
             // Rev objects into the existing body/extra buffer.)
-            LogVerbose(DBLog, "Saved doc '%.*s' #%s; body=%zu, extra=%zu", SPLAT(newRec.key),
-                       revid(newRec.version).str().c_str(), newRec.body.size, newRec.extra.size);
+            LogVerbose(DBLog, "Saved doc '%s' #%s; body=%zu, extra=%zu", LOG_UD(newRec.key),
+                       LOG_MD(revid(newRec.version).str()), newRec.body.size, newRec.extra.size);
             if ( createSequence ) saved(sequence);
         } else {
             createSequence = false;

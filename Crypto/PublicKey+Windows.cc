@@ -376,8 +376,8 @@ namespace litecore::crypto {
 
     void Cert::save(const string& persistentID, bool entireChain) {
         auto name = subjectName();
-        LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%.*s'",
-              persistentID.c_str(), SPLAT(name));
+        LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%s'",
+              LOG_MD(persistentID), LOG_UD(name));
 
         auto* const store = getSystemStore();
         DEFER { CertCloseStore(store, 0); };
@@ -422,7 +422,7 @@ namespace litecore::crypto {
     }
 
     Retained<Cert> Cert::loadCert(const std::string& persistentID) {
-        LogTo(TLSLogDomain, "Loading a certificate chain with the id '%s' from the store", persistentID.c_str());
+        LogTo(TLSLogDomain, "Loading a certificate chain with the id '%s' from the store", LOG_MD(persistentID));
         auto* store = getSystemStore();
         DEFER { CertCloseStore(store, 0); };
 
@@ -448,7 +448,7 @@ namespace litecore::crypto {
 
     bool Cert::exists(const std::string& persistentID) {
         LogTo(TLSLogDomain, "Checking if the certificate chain with id '%s' exists in the Keychain.",
-              persistentID.c_str());
+              LOG_MD(persistentID));
 
         auto* const store = getSystemStore();
         DEFER { CertCloseStore(store, 0); };
@@ -460,7 +460,7 @@ namespace litecore::crypto {
     }
 
     void Cert::deleteCert(const std::string& persistentID) {
-        LogTo(TLSLogDomain, "Deleting a certificate with the id '%s' from the store", persistentID.c_str());
+        LogTo(TLSLogDomain, "Deleting a certificate with the id '%s' from the store", LOG_MD(persistentID));
 
         auto* const store = getSystemStore();
         DEFER { CertCloseStore(store, 0); };
