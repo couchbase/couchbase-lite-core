@@ -753,7 +753,11 @@ namespace litecore {
         checkOpen();
 
         LOCK(_collectionsMutex);
-        for ( auto& entry : _collections ) callback(entry.second);
+        for ( auto& entry : _collections ) {
+            // An invalidated collection (deleted, or created in an aborted transaction) stays in
+            // `_collections` until its next lookup, but its table is gone, so skip it. [CBL-9572]
+            if ( entry.second->isValid() ) callback(entry.second);
+        }
     }
 
     void DatabaseImpl::forEachScope(const ScopeCallback& callback) const {
@@ -829,10 +833,6 @@ namespace litecore {
         }
 
         forAllOpenCollections([&](C4Collection* coll) {
-            // An invalidated collection (deleted, or created in an aborted transaction) stays in
-            // `_collections` until its next lookup, but its table is gone and `keyStore()` would
-            // throw, so skip it. [CBL-9572]
-            if ( !coll->isValid() ) return;
             if ( slice(asInternal(coll)->keyStore().name()) == srcTracker.name() )
                 asInternal(coll)->externalTransactionCommitted(srcTracker);
         });
