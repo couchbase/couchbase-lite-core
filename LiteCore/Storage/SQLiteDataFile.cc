@@ -660,6 +660,18 @@ namespace litecore {
 #endif
     }
 
+    // The SQL that creates the TEMP view `all_<tableName>`, the union of a collection's live and
+    // deleted tables, which queries use. `tableName` is the live table's name without "kv_".
+    string SQLiteDataFile::unionViewSQL(const string& tableName) {
+#define COLUMNS "key,sequence,flags,version,body,extra,expiration"
+        const char* cname = tableName.c_str();
+        return stringprintf("CREATE TEMP VIEW IF NOT EXISTS \"all_%s\" (" COLUMNS ") AS "
+                            "SELECT " COLUMNS " from \"kv_%s\" UNION ALL "
+                            "SELECT " COLUMNS " from \"kv_del_%s\"",
+                            cname, cname, cname);
+#undef COLUMNS
+    }
+
     KeyStore* SQLiteDataFile::newKeyStore(const string& name, KeyStore::Capabilities options) {
         Assert(!hasPrefix(name, kDeletedKeyStorePrefix));  // can't access deleted stores directly
         auto keyStore = new SQLiteKeyStore(*this, name, options);
@@ -669,17 +681,10 @@ namespace litecore {
             auto deletedStore = new SQLiteKeyStore(*this, kDeletedKeyStorePrefix + name, options);
 
             // Create a SQLite view of a union of both stores, for use in queries:
-#define COLUMNS "key,sequence,flags,version,body,extra,expiration"
             // Invarient: keyStore->tablaName()     == kv_<tableName>
             //            deletedStore->tableName() == kv_del_<tableName>
             //            all_<cname>               == all_<tableName>
-            string      tableName = keyStore->tableName().substr(3);  // remove prefix "kv_"
-            const char* cname     = tableName.c_str();
-            _exec(stringprintf("CREATE TEMP VIEW IF NOT EXISTS \"all_%s\" (" COLUMNS ") AS "
-                               "SELECT " COLUMNS " from \"kv_%s\" UNION ALL "
-                               "SELECT " COLUMNS " from \"kv_del_%s\"",
-                               cname, cname, cname));
-#undef COLUMNS
+            _exec(unionViewSQL(keyStore->tableName().substr(3)));  // remove prefix "kv_"
 
             return new BothKeyStore(keyStore, deletedStore);
 

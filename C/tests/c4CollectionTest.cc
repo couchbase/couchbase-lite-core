@@ -13,6 +13,7 @@
 #include "c4Collection.hh"
 #include "c4Database.hh"
 #include "c4Collection.h"
+#include "c4Query.h"
 #include "c4Test.hh"  // IWYU pragma: keep
 #include "Delimiter.hh"
 #include <sstream>
@@ -213,6 +214,87 @@ N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Collection Lifecycle", "[Database][Col
     CHECK(!c4coll_isValid(guitars));
 
     CHECK(!c4coll_getDatabase(dflt));
+}
+
+N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Create Collection In Aborted Transaction", "[Database][Collection][C]") {
+    // CBL-9572: Aborting the transaction deletes the new collection's table, so the collection
+    // must not still be returned afterwards.
+    REQUIRE(c4db_beginTransaction(db, ERROR_INFO()));
+    Retained<C4Collection> guitars = c4db_createCollection(db, Guitars, ERROR_INFO());
+    REQUIRE(guitars);
+    CHECK(c4db_hasCollection(db, Guitars));
+    REQUIRE(c4db_endTransaction(db, false, ERROR_INFO()));
+
+    CHECK(!c4coll_isValid(guitars));
+    CHECK(!c4db_hasCollection(db, Guitars));
+    CHECK(c4db_getCollection(db, Guitars, ERROR_INFO()) == nullptr);
+    CHECK(getCollectionNames(kC4DefaultScopeID) == "_default");
+
+    // Creating it again works, and it's usable:
+    {
+        TransactionHelper t(db);
+        guitars = c4db_createCollection(db, Guitars, ERROR_INFO());
+        REQUIRE(guitars);
+        createRev(guitars, "doc"_sl, kRevID, kFleeceBody);
+    }
+    CHECK(c4coll_getDocumentCount(guitars) == 1);
+
+    // Queries that read deleted docs use the `all_` union view, which the abort dropped; the
+    // recreated collection must have it again:
+    {
+        C4Query* query = c4query_new2(db, kC4N1QLQuery, "SELECT META().id FROM guitars WHERE META().deleted"_sl,
+                                      nullptr, ERROR_INFO());
+        REQUIRE(query);
+        C4QueryEnumerator* e = c4query_run(query, nullslice, ERROR_INFO());
+        REQUIRE(e);
+        CHECK(!c4queryenum_next(e, ERROR_INFO()));
+        c4queryenum_release(e);
+        c4query_release(query);
+    }
+
+    // A collection created in a committed transaction is unaffected by a later abort:
+    REQUIRE(c4db_beginTransaction(db, ERROR_INFO()));
+    REQUIRE(c4db_endTransaction(db, false, ERROR_INFO()));
+    CHECK(c4coll_isValid(guitars));
+    CHECK(c4db_getCollection(db, Guitars, ERROR_INFO()) == guitars);
+}
+
+N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Create Collection In Aborted Transaction Multi-DB",
+                       "[Database][Collection][C]") {
+    // CBL-9572: The collection invalidated by the abort stays cached on `db` until its next lookup.
+    // A commit through another handle notifies every open collection of `db`, and must skip it.
+    C4Database* db2 = c4db_openAgain(db, ERROR_INFO());
+    REQUIRE(db2);
+
+    REQUIRE(c4db_beginTransaction(db, ERROR_INFO()));
+    Retained<C4Collection> guitars = c4db_createCollection(db, Guitars, ERROR_INFO());
+    REQUIRE(guitars);
+    REQUIRE(c4db_endTransaction(db, false, ERROR_INFO()));
+    CHECK(!c4coll_isValid(guitars));
+
+    // Commit through db2, with no lookup of the aborted collection on `db` in between:
+    C4Collection* dflt2 = c4db_getDefaultCollection(db2, ERROR_INFO());
+    REQUIRE(dflt2);
+    {
+        TransactionHelper t(db2);
+        createRev(dflt2, "doc2"_sl, kRevID, kFleeceBody);
+    }
+
+    // `db` saw that commit, and still works:
+    C4Collection* dflt = c4db_getDefaultCollection(db, ERROR_INFO());
+    REQUIRE(dflt);
+    CHECK(c4coll_getDocumentCount(dflt) == 1);
+    CHECK(!c4db_hasCollection(db, Guitars));
+    {
+        TransactionHelper t(db);
+        guitars = c4db_createCollection(db, Guitars, ERROR_INFO());
+        REQUIRE(guitars);
+        createRev(guitars, "doc"_sl, kRevID, kFleeceBody);
+    }
+    CHECK(c4coll_getDocumentCount(guitars) == 1);
+
+    REQUIRE(c4db_close(db2, nullptr));
+    c4db_release(db2);
 }
 
 N_WAY_TEST_CASE_METHOD(C4CollectionTest, "Collection Lifecycle Multi-DB", "[Database][Collection][C]") {
