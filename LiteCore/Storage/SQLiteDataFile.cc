@@ -652,9 +652,8 @@ namespace litecore {
         opts.encryptionKey       = newKey;
         setOptions(opts);
 
-        // (No longer calling `reopen()`, because if that fails for some reason, the caller doesn't
-        // know whether the rekey completed successfully and it should update its config.
-        // Instead, let the caller (which is only `DatabaseImpl::rekey()` do it.)
+        // (We used to call `reopen()`, but it's not necessary: the rekey doesn't change the schema,
+        // so statements compiled on this connection remain valid.)
 #else
         error::_throw(litecore::error::UnsupportedEncryption);
 #endif
