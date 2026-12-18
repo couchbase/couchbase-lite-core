@@ -14,6 +14,7 @@
 #include "c4BlobStore.h"
 #include "FilePath.hh"
 #include "c4Collection.h"
+#include "c4Query.h"
 #include <cmath>
 #include <cerrno>
 #include <iostream>
@@ -159,6 +160,86 @@ N_WAY_TEST_CASE_METHOD(C4EncryptionTest, "Database Rekey Empty Attachments", "[D
     blobStore              = c4db_getBlobStore(db, ERROR_INFO(error));
     alloc_slice blobResult = c4blob_getContents(blobStore, blobKey, ERROR_INFO(error));
     CHECK(blobResult == blobToStore);
+}
+
+// Exercises SQLite statements compiled *before* a rekey -- the KeyStore's statement cache, the
+// DataFile's cached sequence/TTL statements, and a C4Query's compiled statement -- *after* it.
+N_WAY_TEST_CASE_METHOD(C4EncryptionTest, "Database Rekey Reuses Compiled Statements", "[Database][Encryption][C]") {
+    C4Error error;
+    auto    coll = getCollection(db, kC4DefaultCollectionSpec);
+    createNumberedDocs(99);
+
+    // Warm up statements: reads, writes, sequences, expiration, a query:
+    auto checkDoc = [&](const char* docID) {
+        C4Document* doc = c4coll_getDoc(coll, slice(docID), true, kDocGetAll, ERROR_INFO(error));
+        REQUIRE(doc);
+        CHECK(doc->sequence > 0);
+        c4doc_release(doc);
+    };
+    checkDoc("doc-001");
+    CHECK(c4coll_getDocumentCount(coll) == 99);
+    CHECK(c4coll_getLastSequence(coll) == 99);
+    REQUIRE(c4coll_setDocExpiration(coll, "doc-002"_sl, c4_now() + 100000, WITH_ERROR(&error)));
+    CHECK(c4coll_getDocExpiration(coll, "doc-002"_sl, nullptr) > 0);
+
+    C4Query* query = c4query_new2(db, kC4N1QLQuery, "SELECT meta().id FROM _ WHERE meta().id >= 'doc-050'"_sl, nullptr,
+                                  ERROR_INFO(error));
+    REQUIRE(query);
+    auto countQueryRows = [&] {
+        C4QueryEnumerator* e = c4query_run(query, nullslice, ERROR_INFO(error));
+        REQUIRE(e);
+        int64_t n = c4queryenum_getRowCount(e, ERROR_INFO(error));
+        c4queryenum_release(e);
+        return n;
+    };
+    CHECK(countQueryRows() == 50);
+
+    {
+        TransactionHelper t(db);
+        createRev("doc-100"_sl, kRevID, kFleeceBody);
+    }
+
+    // Rekey:
+    C4EncryptionKey newKey = {kC4EncryptionAES256, {}};
+    if ( c4db_getConfig2(db)->encryptionKey.algorithm == kC4EncryptionNone ) {
+        memcpy(newKey.bytes, "a different key than default....", kC4EncryptionKeySizeAES256);
+        REQUIRE(c4db_rekey(db, &newKey, WITH_ERROR(&error)));
+    } else {
+        SECTION("Change key") {
+            memcpy(newKey.bytes, "yet another key, not default....", kC4EncryptionKeySizeAES256);
+            REQUIRE(c4db_rekey(db, &newKey, WITH_ERROR(&error)));
+        }
+        SECTION("Decrypt") {
+            newKey.algorithm = kC4EncryptionNone;
+            REQUIRE(c4db_rekey(db, nullptr, WITH_ERROR(&error)));
+        }
+    }
+
+    // Use the same statements again:
+    checkDoc("doc-001");
+    checkDoc("doc-100");
+    CHECK(c4coll_getDocumentCount(coll) == 100);
+    CHECK(c4coll_getLastSequence(coll) == 100);
+    CHECK(countQueryRows() == 51);
+    {
+        TransactionHelper t(db);
+        createRev("doc-101"_sl, kRevID, kFleeceBody);
+        createNewRev(coll, "doc-001"_sl, kFleeceBody);
+    }
+    REQUIRE(c4coll_setDocExpiration(coll, "doc-003"_sl, c4_now() + 100000, WITH_ERROR(&error)));
+    CHECK(c4coll_getDocExpiration(coll, "doc-003"_sl, nullptr) > 0);
+    CHECK(c4coll_getLastSequence(coll) == 102);
+    CHECK(countQueryRows() == 52);
+    c4query_release(query);
+
+    // Everything written after the rekey must be readable after reopening with the new key:
+    REQUIRE(c4db_getConfig2(db)->encryptionKey.algorithm == newKey.algorithm);
+    reopenDB();
+    coll = getCollection(db, kC4DefaultCollectionSpec);
+    CHECK(c4coll_getDocumentCount(coll) == 101);
+    CHECK(c4coll_getLastSequence(coll) == 102);
+    CHECK(c4coll_getDocExpiration(coll, "doc-003"_sl, nullptr) > 0);
+    checkDoc("doc-101");
 }
 
 // Copies the directory `from` to `to`, skipping files and directories whose names start with a dot.

@@ -211,23 +211,15 @@ namespace litecore {
         unique_lock lock(_mutex);
         checkStatus();
         _status = Status::rekeying;
-        DEFER { _cond.notify_all(); };  // Wake up waiting 'borrow' calls
 
-        try {
-            _waitForAllClosed(false, lock);
-        } catch ( ... ) {
-            _status = Status::online;
-            throw;
-        }
-        try {
-            db->rekey(key);
-        } catch ( ... ) {
-            // On rekey failure, the C4Database cannot be used.
-            _status = Status::closed;
-            throw;
-        }
-        _dbConfig.encryptionKey = key ? *key : C4EncryptionKey{};
-        _status                 = Status::online;
+        DEFER {
+            _dbConfig.encryptionKey = db->getConfiguration().encryptionKey;
+            _status                 = Status::online;
+            _cond.notify_all();
+        };
+
+        _waitForAllClosed(false, lock);
+        db->rekey(key);
     }
 
     BorrowedDatabase DatabasePool::borrow(Cache& cache, bool or_wait) {
