@@ -20,6 +20,7 @@
 #include "FilePath.hh"
 #include "Error.hh"
 #include "c4Base.h"  // for c4_now()
+#include <cstring>
 #include <string>
 #include <fstream>
 #include <iostream>
@@ -67,26 +68,32 @@ namespace litecore {
 #endif
 
     string logTag(LogTag tag, fleece::slice value) {
-        string_view name;
+        string_view tagName;
         if ( enabledLogTags() & tag ) {
             switch ( tag ) {
                 case kLogTagUserData:
-                    name = "ud";
+                    tagName = "ud";
                     break;
                 case kLogTagSystemData:
-                    name = "sd";
+                    tagName = "sd";
                     break;
                 case kLogTagMetadata:
-                    name = "md";
+                    tagName = "md";
                     break;
             }
         }
-        if ( name.empty() ) return string(value);
+        if ( tagName.empty() ) return string(value);
+
+        // Log calls pass the result to "%s", which reads it as a C string, up to its first NUL byte.
+        // Read the value the same way, so that the closing tag comes before any NUL. (A slice isn't
+        // necessarily NUL-terminated, so the length is bounded by its size.)
+        size_t size = value.buf ? strnlen((const char*)value.buf, value.size) : 0;
+
         string result;
-        result.reserve(value.size + 2 * name.size() + 5);
-        result.append("<").append(name).append(">");
-        result.append(string_view(value));
-        result.append("</").append(name).append(">");
+        result.reserve(size + 2 * tagName.size() + 5);
+        result.append("<").append(tagName).append(">");
+        result.append(string_view((const char*)value.buf, size));
+        result.append("</").append(tagName).append(">");
         return result;
     }
 

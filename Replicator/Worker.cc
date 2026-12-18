@@ -122,7 +122,7 @@ namespace litecore::repl {
 
     Worker::~Worker() {
         if ( _importance ) logStats();
-        logDebug("destructing (%p); actorName='%s'", this, actorName().c_str());
+        logDebug("destructing (%p); actorName='%s'", this, LOG_UD(actorName()));
     }
 
     void Worker::sendRequest(blip::MessageBuilder& builder, const MessageProgressCallback& callback) {

@@ -281,7 +281,7 @@ namespace litecore::repl {
         auto& dbAccess = (DBAccess&)_db;
         Assert(dbAccess.remoteDBID());
         alloc_slice foreignAncestor = dbAccess.getDocRemoteAncestor(doc);
-        logDebug("remoteRevID of '%s' is %.*s", LOG_UD(doc->docID()), SPLAT(foreignAncestor));
+        logDebug("remoteRevID of '%s' is %s", LOG_UD(doc->docID()), LOG_MD(foreignAncestor));
         if ( foreignAncestor == slice(doc->revID()) ) return false;  // skip this rev: it's already on the peer
         if ( foreignAncestor && !_usingVersionVectors && doc->revisionHasAncestor(foreignAncestor, doc->revID()) ) {
             if ( !_options->isActive() ) {

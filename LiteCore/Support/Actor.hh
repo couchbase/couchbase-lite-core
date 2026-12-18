@@ -131,7 +131,8 @@ namespace litecore::actor {
 
         virtual void caughtException(const std::exception& x);
 
-        std::string loggingIdentifier() const override { return actorName(); }
+        // An actor's name can hold a remote URL or a collection name, so it is tagged as user data.
+        std::string loggingIdentifier() const override { return logTag(kLogTagUserData, actorName()); }
 
         void logStats() { _mailbox.logStats(); }
 

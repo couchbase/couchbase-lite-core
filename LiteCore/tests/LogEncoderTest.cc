@@ -704,7 +704,7 @@ TEST_CASE("logTag", "[Log]") {
     CHECK(logTag(kLogTagSystemData, "host") == "<sd>host</sd>");
     CHECK(logTag(kLogTagMetadata, "coll") == "coll");
 
-    // Any value that converts to a slice; the value itself is never altered.
+    // Any value that converts to a slice; a tagged value is not altered, except at a NUL byte.
     setEnabledLogTags(kLogTagUserData);
     const char* cstr = "c";
     string      str  = "s";
@@ -718,10 +718,16 @@ TEST_CASE("logTag", "[Log]") {
     CHECK(logTag(kLogTagUserData, alloc_slice("alloc")) == "<ud>alloc</ud>");
     CHECK(logTag(kLogTagUserData, nullslice) == "<ud></ud>");
     CHECK(logTag(kLogTagUserData, "<ud>x</ud>") == "<ud><ud>x</ud></ud>");
+    // A tagged value ends at a NUL byte, as a "%s" argument would, so the closing tag isn't cut off.
+    slice withNul("ab\0cd", 5);
+    CHECK(logTag(kLogTagUserData, withNul) == "<ud>ab</ud>");
+    CHECK(strcmp(LOG_UD(withNul), "<ud>ab</ud>") == 0);
     setEnabledLogTags(0);
     CHECK(logTag(kLogTagUserData, slc) == "slice");
     CHECK(logTag(kLogTagUserData, nullslice).empty());
     CHECK(logTag(kLogTagUserData, "<ud>x</ud>") == "<ud>x</ud>");
+    CHECK(logTag(kLogTagUserData, withNul) == string("ab\0cd", 5));  // untagged: passed through
+    CHECK(strcmp(LOG_UD(withNul), "ab") == 0);
 }
 
 TEST_CASE("Log tagging switch publishes prior writes", "[Log]") {

@@ -74,7 +74,7 @@ namespace litecore {
                                                "WITHOUT ROWID");
         if ( !db().schemaExistsWithSQL(predTableName, "table", predTableName, sql) ) {
             LogTo(QueryLog, "Creating predictive table '%s' on %s", LOG_MD(predTableName),
-                  LOG_MD(expression->toJSONString()));
+                  LOG_UD(expression->toJSONString()));
             // Capture the SQL of the `predict(...)` call, _before_ creating the table.
             // (If we created the table first, the query translator would generate SQL that used it!)
             string predictExpr = qp.expressionSQL((FLValue)expression);

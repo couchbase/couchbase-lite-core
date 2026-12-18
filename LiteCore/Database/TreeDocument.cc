@@ -378,7 +378,7 @@ namespace litecore {
             if ( pruneLosingBranch && !losingRev->isLatestRemoteRevision() ) {
                 // Purge its branch entirely
                 purgeRevision(losingRevID);
-                LogTo(DBLog, "Resolved conflict, purging branch '%s' #%.*s", LOG_UD(_docID), SPLAT(losingRevID));
+                LogTo(DBLog, "Resolved conflict, purging branch '%s' #%s", LOG_UD(_docID), LOG_MD(losingRevID));
             } else if ( !losingRev->isClosed() ) {
                 // or just put a tombstone on top of it
                 selectRevision(losingRev);

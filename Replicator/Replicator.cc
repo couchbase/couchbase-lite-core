@@ -1288,7 +1288,7 @@ namespace litecore::repl {
         // All _checkpointer's share the same key.
         key                   = _subRepls[0].checkpointer->remoteDBIDString();
         C4RemoteID remoteDBID = _db->lookUpRemoteDBID(key);
-        logVerbose("Remote-DB ID %s found for target <%s>", LOG_MD(std::to_string(remoteDBID)), LOG_UD(key));
+        logVerbose("Remote-DB ID %u found for target <%s>", remoteDBID, LOG_UD(key));
     }
 
     void Replicator::delegateCollectionSpecificMessageToWorker(Retained<blip::MessageIn> request) {

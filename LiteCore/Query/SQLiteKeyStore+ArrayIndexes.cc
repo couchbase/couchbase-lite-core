@@ -74,7 +74,7 @@ namespace litecore {
                                                " CONSTRAINT pk PRIMARY KEY (docid, i))");
         if ( !db().schemaExistsWithSQL(unnestTableName, "table", unnestTableName, sql) ) {
             LogTo(QueryLog, "Creating UNNEST table '%s' on %s", LOG_MD(unnestTableName),
-                  LOG_MD(expression->toJSON(true).asString()));
+                  LOG_UD(expression->toJSON(true).asString()));
             db().exec(sql);
 
             qp.setBodyColumnName("new.body");

@@ -95,6 +95,8 @@ namespace litecore {
 
     /// Returns `value`, wrapped in the tags of class `tag` (e.g. "<ud>doc1</ud>") if that class is
     /// enabled, otherwise unchanged. Reads the switch once, so the tags are always balanced.
+    /// A tagged value ends at its first NUL byte, as it would in a "%s" argument, so that the
+    /// closing tag is never cut off.
     /// Use it through \ref LOG_UD, \ref LOG_SD and \ref LOG_MD, or directly for strings that are
     /// built at runtime.
     std::string logTag(LogTag tag, fleece::slice value);
