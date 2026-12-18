@@ -386,9 +386,8 @@ namespace litecore {
             if ( !fldoc ) return false;
             newRev.properties = fldoc.asDict();
 
-            keyStore().dataFile()._logVerbose("putNewRevision '%.*s' %s ; currently %s", SPLAT(_docID),
-                                              string(newVers.asASCII()).c_str(),
-                                              string(_currentVersionVector().asASCII()).c_str());
+            keyStore().dataFile()._logVerbose("putNewRevision '%s' %s ; currently %s", LOG_UD(_docID),
+                                              LOG_MD(newVers.asASCII()), LOG_MD(_currentVersionVector().asASCII()));
 
             // Store in VectorRecord, and update C4Document properties:
             _doc.setCurrentRevision(newRev);
@@ -532,9 +531,15 @@ namespace litecore {
             if ( order == kConflicting ) level = (remote == RemoteID::Local) ? LogLevel::Warning : LogLevel::Info;
             if ( DBLog.willLog(level) ) {
                 static constexpr const char* kOrderName[4] = {"same", "older", "newer", "conflict"};
-                stringstream                 out;
-                out << "putExistingRevision '" << _docID << "' [" << newVers << "]; currently [" << curVers << "] --> "
-                    << kOrderName[order] << " (remote " << int(remote) << ")";
+
+                auto tagged = [](VersionVecWithLegacy const& vers) {
+                    stringstream s;
+                    s << vers;
+                    return logTag(kLogTagMetadata, s.str());
+                };
+                stringstream out;
+                out << "putExistingRevision '" << LOG_UD(_docID) << "' [" << tagged(newVers) << "]; currently ["
+                    << tagged(curVers) << "] --> " << kOrderName[order] << " (remote " << int(remote) << ")";
                 keyStore().dataFile()._log(level, "%s", out.str().c_str());
             }
         }
@@ -673,8 +678,8 @@ namespace litecore {
                     string local  = winningVersion.revID.longString();
                     string remote = losingVersion.revID.longString();
                     if ( !localWon ) std::swap(local, remote);
-                    LogTo(DBLog, "Resolved conflict in '%.*s' between #%s and #%s -> #%s", SPLAT(_docID), local.c_str(),
-                          remote.c_str(), mergedRev.revID.expanded().asString().c_str());
+                    LogTo(DBLog, "Resolved conflict in '%s' between #%s and #%s -> #%s", LOG_UD(_docID), LOG_MD(local),
+                          LOG_MD(remote), LOG_MD(mergedRev.revID.expanded().asString()));
                 }
             }
 
@@ -709,9 +714,9 @@ namespace litecore {
                     if ( _doc.sequence() > _sequence ) _sequence = _selected.sequence = _doc.sequence();
                     if ( db->dataFile()->willLog(LogLevel::Verbose) ) {
                         alloc_slice revID = _doc.revID().expanded();
-                        db->dataFile()->_logVerbose("%-s '%.*s' rev #%.*s as seq %" PRIu64,
-                                                    ((_flags & kRevDeleted) ? "Deleted" : "Saved"), SPLAT(_docID),
-                                                    SPLAT(revID), (uint64_t)_sequence);
+                        db->dataFile()->_logVerbose("%-s '%s' rev #%s as seq %s",
+                                                    ((_flags & kRevDeleted) ? "Deleted" : "Saved"), LOG_UD(_docID),
+                                                    LOG_MD(revID), LOG_MD(std::to_string((uint64_t)_sequence)));
                     }
                     asInternal(collection())->documentSaved(this);
                     return true;

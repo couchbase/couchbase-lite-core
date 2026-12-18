@@ -35,7 +35,7 @@ namespace litecore {
 
         slice name() const { return _name; }
 
-        std::string loggingIdentifier() const override { return string(_name); }
+        std::string loggingIdentifier() const override { return logTag(kLogTagMetadata, _name); }
 
         /** Call this as soon as the database begins a transaction. */
         void beginTransaction();

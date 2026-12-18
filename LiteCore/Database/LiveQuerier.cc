@@ -52,7 +52,7 @@ namespace litecore {
         logVerbose("Deleted");
     }
 
-    std::string LiveQuerier::loggingIdentifier() const { return string(_expression); }
+    std::string LiveQuerier::loggingIdentifier() const { return logTag(kLogTagUserData, _expression); }
 
     void LiveQuerier::start(const Query::Options& options) {
         _stopping = false;
@@ -158,15 +158,17 @@ namespace litecore {
 
         auto time = st.elapsedMS();
 
-        if ( !newQE ) logError("Query failed with error %s", error.description().c_str());
+        if ( !newQE ) logError("Query failed with error %s", logDescription(error).c_str());
 
         if ( _continuous ) {
             if ( newQE ) {
                 if ( _currentEnumerator && !_currentEnumerator->obsoletedBy(newQE) ) {
-                    logVerbose("Results unchanged at seq %" PRIu64 " (%.3fms)", (uint64_t)newQE->lastSequence(), time);
+                    logVerbose("Results unchanged at seq %s (%.3fms)",
+                               LOG_MD(std::to_string((uint64_t)newQE->lastSequence())), time);
                     return;  // no delegate call
                 }
-                logInfo("Results changed at seq %" PRIu64 " (%.3fms)", (uint64_t)newQE->lastSequence(), time);
+                logInfo("Results changed at seq %s (%.3fms)", LOG_MD(std::to_string((uint64_t)newQE->lastSequence())),
+                        time);
                 _currentEnumerator = newQE;
             }
             _currentError = error;

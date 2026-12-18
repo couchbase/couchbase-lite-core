@@ -20,6 +20,7 @@
 #include "StringUtil.hh"
 #include "ParseDate.hh"
 #include "c4Log.h"
+#include "Defer.hh"
 #include "fleece/PlatformCompat.hh"
 #include <regex>
 #include <sstream>
@@ -655,6 +656,269 @@ TEST_CASE("LogEncoder Bad C-string", "[Log]") {
                               "   Obj=/Tweedledum#1/rattle#2/ and I'm another rattle\\n");
     CHECK(regex_match(result, expected));
 }
+
+#ifdef COUCHBASE_ENTERPRISE
+
+TEST_CASE("Log tagging switch", "[Log]") {
+    DEFER { setEnabledLogTags(kDefaultLogTags); };  // restore the default, even if a check fails
+    CHECK(enabledLogTags() == kDefaultLogTags);     // default
+    CHECK(kDefaultLogTags == kLogTagUserData);
+
+    c4log_setTagging(0);
+    CHECK(enabledLogTags() == 0);
+
+    c4log_setTagging(kC4LogTagUserData);
+    CHECK(enabledLogTags() == kLogTagUserData);
+
+    // The C4 API replaces the whole set, and ignores bits that aren't a category.
+    c4log_setTagging(kC4LogTagUserData | kC4LogTagSystemData | kC4LogTagMetaData);
+    CHECK(enabledLogTags() == kAllLogTags);
+    c4log_setTagging(kC4LogTagSystemData | kC4LogTagMetaData);
+    CHECK(enabledLogTags() == (kLogTagSystemData | kLogTagMetadata));
+    c4log_setTagging(kC4LogTagUserData);
+    CHECK(enabledLogTags() == kLogTagUserData);
+    c4log_setTagging(C4LogTagFlags(0xF8 | kC4LogTagMetaData));
+    CHECK(enabledLogTags() == kLogTagMetadata);
+
+    // Internally, each class is switched separately.
+    setEnabledLogTags(kAllLogTags);
+    setLogTagsEnabled(kLogTagSystemData, false);
+    CHECK(enabledLogTags() == (kLogTagUserData | kLogTagMetadata));
+    setLogTagsEnabled(kLogTagUserData | kLogTagMetadata, false);
+    CHECK(enabledLogTags() == 0);
+    setLogTagsEnabled(kLogTagMetadata, true);
+    CHECK(enabledLogTags() == kLogTagMetadata);
+}
+
+TEST_CASE("logTag", "[Log]") {
+    DEFER { setEnabledLogTags(kDefaultLogTags); };  // restore the default, even if a check fails
+
+    setEnabledLogTags(kAllLogTags);
+    CHECK(logTag(kLogTagUserData, "doc1") == "<ud>doc1</ud>");
+    CHECK(logTag(kLogTagSystemData, "host") == "<sd>host</sd>");
+    CHECK(logTag(kLogTagMetadata, "coll") == "<md>coll</md>");
+
+    // Each class follows its own switch.
+    setEnabledLogTags(kLogTagSystemData);
+    CHECK(logTag(kLogTagUserData, "doc1") == "doc1");
+    CHECK(logTag(kLogTagSystemData, "host") == "<sd>host</sd>");
+    CHECK(logTag(kLogTagMetadata, "coll") == "coll");
+
+    // Any value that converts to a slice; a tagged value is not altered, except at a NUL byte.
+    setEnabledLogTags(kLogTagUserData);
+    const char* cstr = "c";
+    string      str  = "s";
+    slice       slc  = "slice and more";
+    slc.setSize(5);  // not null-terminated
+    C4Slice c4slc = slc;
+    CHECK(logTag(kLogTagUserData, cstr) == "<ud>c</ud>");
+    CHECK(logTag(kLogTagUserData, str) == "<ud>s</ud>");
+    CHECK(logTag(kLogTagUserData, slc) == "<ud>slice</ud>");
+    CHECK(logTag(kLogTagUserData, c4slc) == "<ud>slice</ud>");
+    CHECK(logTag(kLogTagUserData, alloc_slice("alloc")) == "<ud>alloc</ud>");
+    CHECK(logTag(kLogTagUserData, nullslice) == "<ud></ud>");
+    CHECK(logTag(kLogTagUserData, "<ud>x</ud>") == "<ud><ud>x</ud></ud>");
+    // A tagged value ends at a NUL byte, as a "%s" argument would, so the closing tag isn't cut off.
+    slice withNul("ab\0cd", 5);
+    CHECK(logTag(kLogTagUserData, withNul) == "<ud>ab</ud>");
+    CHECK(strcmp(LOG_UD(withNul), "<ud>ab</ud>") == 0);
+    setEnabledLogTags(0);
+    CHECK(logTag(kLogTagUserData, slc) == "slice");
+    CHECK(logTag(kLogTagUserData, nullslice).empty());
+    CHECK(logTag(kLogTagUserData, "<ud>x</ud>") == "<ud>x</ud>");
+    CHECK(logTag(kLogTagUserData, withNul) == string("ab\0cd", 5));  // untagged: passed through
+    CHECK(strcmp(LOG_UD(withNul), "ab") == 0);
+}
+
+TEST_CASE("Log tagging switch publishes prior writes", "[Log]") {
+    // Writes made before c4log_setTagging(0) must be visible to any thread that
+    // observes tagging disabled. Without that ordering, ThreadSanitizer reports a race on
+    // `count`; on hardware alone a failure is unlikely to show up.
+    DEFER { c4log_setTagging(kC4LogTagUserData); };  // restore the default, even if a check fails
+
+    REQUIRE((enabledLogTags() & kLogTagUserData));  // default
+
+    constexpr int kNumReaders = 4, kCount = 2000;
+    int           count = 0;  // deliberately not atomic
+    vector<int>   seen(kNumReaders, -1);
+    {
+        vector<thread> readers;
+        for ( int i = 0; i < kNumReaders; ++i ) {
+            readers.emplace_back([&, i] {
+                while ( enabledLogTags() & kLogTagUserData ) {}  // spin until disabled
+                seen[i] = count;                                 // safe only after observing false
+            });
+        }
+
+        for ( int n = 0; n < kCount; ++n ) ++count;
+        c4log_setTagging(0);
+        for ( auto& t : readers ) t.join();
+    }  // readers join here
+    for ( int v : seen ) CHECK(v == kCount);
+}
+
+// The messages logged by the user-data tag tests below, with tagging enabled and disabled.
+// The value "<ud>CA" itself contains a tag; it must come out unaltered.
+static const char* const kTaggedMessages[]   = {"Purging doc '<ud>doc1</ud>' #7",
+                                                "Cert for '<ud>Alice</ud>', issuer '<ud><ud>CA</ud>'"};
+static const char* const kStrippedMessages[] = {"Purging doc 'doc1' #7", "Cert for 'Alice', issuer '<ud>CA'"};
+
+// Checks that `log` contains, in order and each on its own line, the messages of 4 rounds of
+// logging, alternating tagging enabled and disabled.
+static void checkTaggedRounds(const string& log) {
+    size_t pos = 0;
+    for ( int round = 0; round < 4; ++round ) {
+        for ( int m = 0; m < 2; ++m ) {
+            string msg = (round % 2 == 0) ? kTaggedMessages[m] : kStrippedMessages[m];
+            INFO("Round " << round << ", expecting: " << msg);
+            size_t found = log.find(" " + msg + "\n", pos);
+            REQUIRE(found != string::npos);
+            pos = found + msg.size();
+        }
+    }
+}
+
+// Logs the test messages for 4 rounds, alternating tagging enabled and disabled. Each round logs
+// the same format-string literals, so a binary log reuses their tokens and only the tagged
+// arguments differ.
+template <class LOGFN>
+static void logTaggedRounds(LOGFN logMessages) {
+    for ( int round = 0; round < 4; ++round ) {
+        c4log_setTagging(round % 2 == 0 ? kC4LogTagUserData : 0);
+        logMessages();
+    }
+}
+
+TEST_CASE_METHOD(LogFileTest, "Log files with user-data tags", "[Log]") {
+    DEFER { c4log_setTagging(kC4LogTagUserData); };  // restore the default, even if a check fails
+    tmpLogDir.mkdir();
+
+    bool plaintext = false;
+    SECTION("Binary") { plaintext = false; }
+    SECTION("Plaintext") { plaintext = true; }
+
+    // Full path: LogDomain -> LogObservers -> LogFiles -> file on disk.
+    LogFiles::Options fileOptions{tmpLogDir.canonicalPath(), "Hello", 1 << 20, 1, plaintext};
+    createLogger(fileOptions, LogLevel::Info);
+    logTaggedRounds([] {
+        LogTo(DBLog, "Purging doc '%s' #%d", LOG_UD("doc1"), 7);
+        LogTo(DBLog, "Cert for '%s', issuer '%s'", LOG_UD("Alice"), LOG_UD("<ud>CA"));
+    });
+    removeLogger();  // flushes and closes the files
+
+    vector<string> infoFiles;
+    tmpLogDir.forEachFile([&infoFiles](const FilePath& f) {
+        if ( f.path().find("info") != string::npos ) infoFiles.push_back(f.path());
+    });
+    REQUIRE(infoFiles.size() == 1);
+
+    stringstream contents;
+    ifstream     fin(infoFiles[0], ios::binary);
+    if ( plaintext ) {
+        contents << fin.rdbuf();
+    } else {
+        LogDecoder decoder(fin);
+        decoder.decodeTo(contents, vector<string>{"", "", "INFO", "", ""});
+    }
+    INFO("Log file contents:\n" << contents.str());
+    checkTaggedRounds(contents.str());
+}
+
+TEST_CASE("LogEncoder user-data tags", "[Log]") {
+    DEFER { c4log_setTagging(kC4LogTagUserData); };  // restore the default, even if a check fails
+
+    stringstream out;
+    {
+        LogEncoder logger(out, int8_t(LogLevel::Info));
+        logTaggedRounds([&] {
+            logger.log(nullptr, "Purging doc '%s' #%d", LOG_UD("doc1"), 7);
+            logger.log(nullptr, "Cert for '%s', issuer '%s'", LOG_UD("Alice"), LOG_UD("<ud>CA"));
+        });
+    }
+    checkTaggedRounds(dumpLog(out.str(), {}));
+}
+
+// A message with one value of each class, and the message logged for each set of enabled classes.
+#    define kAllClassesFormat "Doc %s.%s from %s"
+#    define kAllClassesArgs   LOG_MD("coll"), LOG_UD("doc1"), LOG_SD("host")
+
+static string expectedAllClasses(LogTags enabled) {
+    auto value = [&](LogTag tag, const string& name, const string& v) {
+        return (enabled & tag) ? "<" + name + ">" + v + "</" + name + ">" : v;
+    };
+    return "Doc " + value(kLogTagMetadata, "md", "coll") + "." + value(kLogTagUserData, "ud", "doc1") + " from "
+           + value(kLogTagSystemData, "sd", "host");
+}
+
+// Logs the message for every set of enabled classes, twice, so that the second pass reuses the
+// binary log's tokens.
+template <class LOGFN>
+static void logEachTagSet(LOGFN logMessage) {
+    for ( int pass = 0; pass < 2; ++pass ) {
+        for ( LogTags tags = 0; tags <= kAllLogTags; ++tags ) {
+            setEnabledLogTags(tags);
+            logMessage();
+        }
+    }
+}
+
+// Checks that `log` contains, in order and each on its own line, the messages of logEachTagSet.
+static void checkEachTagSet(const string& log) {
+    size_t pos = 0;
+    for ( int pass = 0; pass < 2; ++pass ) {
+        for ( LogTags tags = 0; tags <= kAllLogTags; ++tags ) {
+            string msg = expectedAllClasses(tags);
+            INFO("Pass " << pass << ", tags " << int(tags) << ", expecting: " << msg);
+            size_t found = log.find(" " + msg + "\n", pos);
+            REQUIRE(found != string::npos);
+            pos = found + msg.size();
+        }
+    }
+}
+
+TEST_CASE_METHOD(LogFileTest, "Log files with tags of each class", "[Log]") {
+    DEFER { setEnabledLogTags(kDefaultLogTags); };  // restore the default, even if a check fails
+    tmpLogDir.mkdir();
+
+    bool plaintext = false;
+    SECTION("Binary") { plaintext = false; }
+    SECTION("Plaintext") { plaintext = true; }
+
+    LogFiles::Options fileOptions{tmpLogDir.canonicalPath(), "Hello", 1 << 20, 1, plaintext};
+    createLogger(fileOptions, LogLevel::Info);
+    logEachTagSet([] { LogTo(DBLog, kAllClassesFormat, kAllClassesArgs); });
+    removeLogger();  // flushes and closes the files
+
+    vector<string> infoFiles;
+    tmpLogDir.forEachFile([&infoFiles](const FilePath& f) {
+        if ( f.path().find("info") != string::npos ) infoFiles.push_back(f.path());
+    });
+    REQUIRE(infoFiles.size() == 1);
+
+    stringstream contents;
+    ifstream     fin(infoFiles[0], ios::binary);
+    if ( plaintext ) {
+        contents << fin.rdbuf();
+    } else {
+        LogDecoder decoder(fin);
+        decoder.decodeTo(contents, vector<string>{"", "", "INFO", "", ""});
+    }
+    INFO("Log file contents:\n" << contents.str());
+    checkEachTagSet(contents.str());
+}
+
+TEST_CASE("LogEncoder tags of each class", "[Log]") {
+    DEFER { setEnabledLogTags(kDefaultLogTags); };  // restore the default, even if a check fails
+
+    stringstream out;
+    {
+        LogEncoder logger(out, int8_t(LogLevel::Info));
+        logEachTagSet([&] { logger.log(nullptr, kAllClassesFormat, kAllClassesArgs); });
+    }
+    checkEachTagSet(dumpLog(out.str(), {}));
+}
+
+#endif
 
 #ifndef _MSC_VER
 

@@ -204,7 +204,7 @@ namespace litecore::websocket {
             void _send(fleece::alloc_slice msg, bool binary) {  // NOLINT(performance-unnecessary-value-param)
                 if ( _peer ) {
                     Assert(_state == State::connected);
-                    logDebug("SEND: %s", formatMsg(msg, binary).c_str());
+                    logDebug("SEND: %s", LOG_UD(formatMsg(msg, binary)));
                     Retained<Message> message(new LoopbackMessage(_webSocket, msg, binary));
                     _peer->received(message, _latency);
                 } else {
@@ -228,7 +228,7 @@ namespace litecore::websocket {
             // Cannot use const& because it breaks Actor::enqueue
             void _received(Retained<Message> message) {  // NOLINT(performance-unnecessary-value-param)
                 if ( !connected() ) return;
-                logDebug("RECEIVED: %s", formatMsg(message->data, message->binary).c_str());
+                logDebug("RECEIVED: %s", LOG_UD(formatMsg(message->data, message->binary)));
                 _webSocket->delegateWeak()->invoke(&Delegate::onWebSocketMessage, message);
             }
 
@@ -262,8 +262,7 @@ namespace litecore::websocket {
             void _closed(CloseStatus status) {  // NOLINT(performance-unnecessary-value-param)
                 if ( _state == State::closed ) return;
                 if ( _state >= State::connecting ) {
-                    logInfo("CLOSED with %-s %d: %.*s", status.reasonName(), status.code,
-                            fleece::narrow_cast<int>(status.message.size), (char*)status.message.buf);
+                    logInfo("CLOSED with %-s %d: %s", status.reasonName(), status.code, LOG_UD(status.message));
                     _webSocket->delegateWeak()->invoke(&Delegate::onWebSocketClose, status);
                 } else {
                     logInfo("CLOSED");

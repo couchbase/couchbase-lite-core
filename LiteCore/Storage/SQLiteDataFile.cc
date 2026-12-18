@@ -140,20 +140,20 @@ namespace litecore {
             case SQLITE_CONSTRAINT:
                 if ( errCode == SQLITE_NOTICE_RECOVER_WAL )
                     break;  // harmless "recovered __ frames from WAL file" message
-                LogTo(DBLog, "SQLite message: %s", msg);
+                LogTo(DBLog, "SQLite message: %s", LOG_UD(msg));
                 break;
             case SQLITE_SCHEMA:
                 break;  // ignore harmless "statement aborts ... database schema has changed" warning
             case SQLITE_WARNING:
                 if ( strncmp(msg, "file unlinked while open:", 25) == 0 )
                     break;  // ignore warning closing zombie db that's been deleted (#381)
-                LogWarn(DBLog, "SQLite warning: %s", msg);
+                LogWarn(DBLog, "SQLite warning: %s", LOG_UD(msg));
                 break;
             default:
                 {
                     auto [enhanced, enhancedMsg] = enhanceSQLiteErrorLog(errCode, msg);
                     if ( enhanced ) msg = enhancedMsg.c_str();
-                    LogError(DBLog, "SQLite error (code %d): %s", errCode, msg);
+                    LogError(DBLog, "SQLite error (code %d): %s", errCode, LOG_UD(msg));
                 }
                 break;
         }
@@ -182,7 +182,7 @@ namespace litecore {
     SQLiteDataFile::Factory::Factory() {
         // One-time initialization at startup:
         SQLite::Exception::logger = [](const SQLite::Exception& x) {
-            LogError(SQL, "%s (%d/%d)", x.what(), x.getErrorCode(), x.getExtendedErrorCode());
+            LogError(SQL, "%s (%d/%d)", LOG_UD(x.what()), x.getErrorCode(), x.getExtendedErrorCode());
         };
         Assert(sqlite3_libversion_number() >= 300900, "LiteCore requires SQLite 3.9+");
         sqlite3_config(SQLITE_CONFIG_LOG, sqlite3_log_callback, NULL);
@@ -202,10 +202,10 @@ namespace litecore {
     }
 
     bool SQLiteDataFile::Factory::_deleteFile(const FilePath& path, const Options*) {
-        LogTo(DBLog, "Deleting database file %s (with -wal and -shm)", path.path().c_str());
+        LogTo(DBLog, "Deleting database file %s (with -wal and -shm)", LOG_SD(path.path()));
         bool ok = (path.del() + path.appendingToName("-shm").del() + path.appendingToName("-wal").del()) != 0;
         // Note the use of '+' instead of '||'! All 3 paths will be deleted.
-        LogDebug(DBLog, "...finished deleting database file %s (with -wal and -shm)", path.path().c_str());
+        LogDebug(DBLog, "...finished deleting database file %s (with -wal and -shm)", LOG_SD(path.path()));
         return ok;
     }
 
@@ -221,7 +221,7 @@ namespace litecore {
         // and they reside in different directories
         if ( !sExtensionPath.empty() && sExtensionPath != path ) {
             WarnError("Extension path previously set to '%s' but being reset to '%s'.  This is not advisable!",
-                      sExtensionPath.c_str(), path.c_str());
+                      LOG_SD(sExtensionPath), LOG_SD(path));
         }
 
         sExtensionPath = std::move(path);
@@ -284,7 +284,7 @@ namespace litecore {
         char* message = nullptr;
         rc            = sqlite3_load_extension(sqlite, pluginPath.c_str(), nullptr, &message);
         if ( rc != SQLITE_OK ) {
-            LogToAt(DBLog, Error, "Unable to load '%s' extension: %s (%d)", extensionName, message, rc);
+            LogToAt(DBLog, Error, "Unable to load '%s' extension: %s (%d)", extensionName, LOG_UD(message), rc);
             sqlite3_free(message);
             error::_throw(error::CantOpenFile, "Unable to load '%s' extension: %s (%d)", extensionName, message, rc);
         }
@@ -537,7 +537,7 @@ namespace litecore {
                 _sqlDb->withOpenStatements([this, forDelete](const char* sql, bool busy) {
                     _log((forDelete ? LogLevel::Warning : LogLevel::Info),
                          "SQLite::Database %p close deferred due to %s sqlite_stmt: %s", _sqlDb.get(),
-                         (busy ? "busy" : "open"), sql);
+                         (busy ? "busy" : "open"), LOG_UD(sql));
                 });
                 if ( forDelete ) error::_throw(error::Busy, "SQLite db has active statements, can't be deleted");
                 // Also, tell SQLite not to checkpoint the WAL when it eventually closes the db
@@ -711,7 +711,7 @@ namespace litecore {
     void SQLiteDataFile::endReadOnlyTransaction() { _exec("RELEASE SAVEPOINT roTransaction"); }
 
     int SQLiteDataFile::_exec(const string& sql) {
-        LogTo(SQL, "%s", sql.c_str());
+        LogTo(SQL, "%s", LOG_MD(sql));
         try {
             return _sqlDb->exec(sql);
         } catch ( const SQLite::Exception& x ) {
@@ -745,10 +745,10 @@ namespace litecore {
     unique_ptr<SQLite::Statement> SQLiteDataFile::compile(const char* sql) const {
         checkOpen();
         try {
-            LogTo(SQL, "Compiling SQL \"%s\"", sql);
+            LogTo(SQL, "Compiling SQL \"%s\"", LOG_UD(sql));
             return make_unique<SQLite::Statement>(*_sqlDb, sql, true);
         } catch ( const SQLite::Exception& x ) {
-            warn("SQLite error compiling statement \"%s\": %s", sql, x.what());
+            warn("SQLite error compiling statement \"%s\": %s", LOG_UD(sql), LOG_UD(x.what()));
             throw;
         }
     }
@@ -986,7 +986,9 @@ namespace litecore {
     void SQLiteDataFile::optimize() noexcept {
         try {
             _optimize();
-        } catch ( const SQLite::Exception& x ) { warn("Caught SQLite exception while optimizing: %s", x.what()); }
+        } catch ( const SQLite::Exception& x ) {
+            warn("Caught SQLite exception while optimizing: %s", LOG_UD(x.what()));
+        }
     }
 
     void SQLiteDataFile::_vacuum(bool always) {
@@ -1031,7 +1033,9 @@ namespace litecore {
     void SQLiteDataFile::vacuum(bool always) noexcept {
         try {
             _vacuum(always);
-        } catch ( const SQLite::Exception& x ) { warn("Caught SQLite exception while vacuuming: %s", x.what()); }
+        } catch ( const SQLite::Exception& x ) {
+            warn("Caught SQLite exception while vacuuming: %s", LOG_UD(x.what()));
+        }
     }
 
     void SQLiteDataFile::integrityCheck() {

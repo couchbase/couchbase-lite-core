@@ -13,6 +13,7 @@
 #include "LogObserverTest.hh"
 #include "LogObserver.hh"
 #include "LiteCoreTest.hh"
+#include "Defer.hh"
 #include <queue>
 #include <regex>
 
@@ -143,4 +144,41 @@ TEST_CASE_METHOD(LogObserverTest, "Reentrant log calls", "[Log]") {
     REQUIRE(recorder->entries.size() == 2);
     CHECK(recorder->messages(0) == "this is default/info");
     CHECK(recorder->messages(1) == "logged from within the callback!");
+}
+
+TEST_CASE_METHOD(LogObserverTest, "LogObserver user-data tags", "[Log]") {
+    auto recorder = newRecorder();
+    LogObserver::add(recorder, LogLevel::Info);
+
+    // The user data itself contains "<ud>"; it must come out unaltered.
+    auto logMessages = [] {
+        LogTo(DBLog, "Purging doc '%s'", LOG_UD("doc1"));
+        LogTo(DBLog, "Signing cert for '%s', as issuer '%s'", LOG_UD("Alice"), LOG_UD("<ud>CA"));
+        LogTo(DBLog, "No user data here");
+        // System data and metadata are not tagged by default (and never in CE).
+        LogTo(DBLog, "From %s in %s", LOG_SD("host"), LOG_MD("coll"));
+    };
+
+#ifdef COUCHBASE_ENTERPRISE
+    DEFER { setLogTagsEnabled(kLogTagUserData, true); };  // restore the default, even if a check fails
+    REQUIRE((enabledLogTags() & kLogTagUserData));
+    logMessages();
+    setLogTagsEnabled(kLogTagUserData, false);
+#endif
+    logMessages();
+
+    size_t i = 0;
+#ifdef COUCHBASE_ENTERPRISE
+    REQUIRE(recorder->entries.size() == 8);
+    CHECK(recorder->messages(i++) == "Purging doc '<ud>doc1</ud>'");
+    CHECK(recorder->messages(i++) == "Signing cert for '<ud>Alice</ud>', as issuer '<ud><ud>CA</ud>'");
+    CHECK(recorder->messages(i++) == "No user data here");
+    CHECK(recorder->messages(i++) == "From host in coll");
+#else
+    REQUIRE(recorder->entries.size() == 4);
+#endif
+    CHECK(recorder->messages(i++) == "Purging doc 'doc1'");
+    CHECK(recorder->messages(i++) == "Signing cert for 'Alice', as issuer '<ud>CA'");
+    CHECK(recorder->messages(i++) == "No user data here");
+    CHECK(recorder->messages(i++) == "From host in coll");
 }

@@ -59,7 +59,7 @@ namespace litecore::repl {
         _lastSequence = sinceSequence;
         _missingSequences.clear(sinceSequence);
         alloc_slice sinceStr = _lastSequence.toJSON();
-        logInfo("Starting pull from remote seq '%.*s'", SPLAT(sinceStr));
+        logInfo("Starting pull from remote seq '%s'", LOG_MD(sinceStr));
 
         Signpost::begin(Signpost::blipSent);
         MessageBuilder msg("subChanges"_sl);
@@ -150,7 +150,7 @@ namespace litecore::repl {
                  && _unfinishedIncomingRevoked < _maxIncomingRevs ) {
                 startRevoked(rev);
             } else {
-                logDebug("Delaying handling revocation for '%.*s' [%zu waiting]", SPLAT(rev->docID),
+                logDebug("Delaying handling revocation for '%s' [%zu waiting]", LOG_UD(rev->docID),
                          _waitingRevoked.size() + 1);
                 if ( _waitingRevoked.empty() ) { logVerbose("Back pressure started for revocations"); }
                 _waitingRevoked.push_back(std::move(rev));
@@ -163,7 +163,7 @@ namespace litecore::repl {
         if ( _activeIncomingRevs < tuning::kMaxActiveIncomingRevs && _unfinishedIncomingRevs < _maxIncomingRevs ) {
             startIncomingRev(msg);
         } else {
-            logDebug("Delaying handling 'rev' message for '%.*s' [%zu waiting]", SPLAT(msg->property("id"_sl)),
+            logDebug("Delaying handling 'rev' message for '%s' [%zu waiting]", LOG_UD(msg->property("id"_sl)),
                      _waitingRevMessages.size() + 1);
             if ( _waitingRevMessages.empty() ) {
                 Signpost::begin(Signpost::revsBackPressure);
@@ -341,7 +341,7 @@ namespace litecore::repl {
         auto since = _missingSequences.since();
         if ( since != _lastSequence ) {
             _lastSequence = since;
-            logVerbose("Checkpoint now at '%s'", _lastSequence.toJSONString().c_str());
+            logVerbose("Checkpoint now at '%s'", LOG_MD(_lastSequence.toJSONString()));
             if ( auto replicator = replicatorIfAny(); replicator )
                 replicator->checkpointer(collectionIndex()).setRemoteMinSequence(_lastSequence);
         }

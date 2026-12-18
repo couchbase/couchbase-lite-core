@@ -286,8 +286,8 @@ namespace litecore {
         }
 
         setStatusFlag(kC4Suspended, false);
-        logInfo("Starting Replicator %s with config: {%s} and endpoint: %.*s", _replicator->loggingName().c_str(),
-                std::string(*_options).c_str(), SPLAT(_replicator->remoteURL()));
+        logInfo("Starting Replicator %s with config: {%s} and endpoint: %s", _replicator->loggingName().c_str(),
+                std::string(*_options).c_str(), LOG_UD(_replicator->remoteURL()));
         _selfRetain = this;  // keep myself alive till Replicator stops
         updateStatusFromReplicator(_replicator->status());
         _responseHeaders = nullptr;
@@ -410,7 +410,7 @@ namespace litecore {
                 progress = 100.0 * double(status.progress.unitsCompleted) / double(status.progress.unitsTotal);
             if ( status.error.code ) {
                 logError("State: %-s, progress=%.2f%%, error=%s", kC4ReplicatorActivityLevelNames[status.level],
-                         progress, status.error.description().c_str());
+                         progress, logDescription(status.error).c_str());
             } else {
                 logInfo("State: %-s, progress=%.2f%%", kC4ReplicatorActivityLevelNames[status.level], progress);
             }

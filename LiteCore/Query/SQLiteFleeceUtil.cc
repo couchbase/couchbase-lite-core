@@ -91,7 +91,7 @@ namespace litecore {
             *pValue = Path::eval(path, *pValue);  // can throw!
             return SQLITE_OK;
         } catch ( const error& error ) {
-            WarnError("Invalid property path `%.*s` in query (err %d)", (int)path.size, (char*)path.buf, error.code);
+            WarnError("Invalid property path `%s` in query (err %d)", LOG_UD(path), error.code);
             return SQLITE_ERROR;
         } catch ( const bad_alloc& ) { return SQLITE_NOMEM; } catch ( ... ) {
             return SQLITE_ERROR;

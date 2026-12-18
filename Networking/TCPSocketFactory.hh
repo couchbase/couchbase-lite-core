@@ -45,7 +45,7 @@ namespace litecore::net {
         void open(C4Address const& address, C4Slice options) override {
             std::unique_lock lock(_mutex);
             _identifier = stringprintf("%.*s:%d", FMTSLICE(address.hostname), address.port);
-            logInfo("Opening on %s ...", _identifier.c_str());
+            logInfo("Opening on %s ...", LOG_MD(_identifier));
 
             assert_precondition(!_tcpSocket);
             TCPSocket::initialize();
@@ -89,7 +89,7 @@ namespace litecore::net {
         }
 
       private:
-        std::string loggingIdentifier() const override { return _identifier; }
+        std::string loggingIdentifier() const override { return logTag(kLogTagMetadata, _identifier); }
 
         void openComplete() {
             logVerbose("...open completed");
@@ -170,7 +170,7 @@ namespace litecore::net {
             else if ( error == C4Error{POSIXDomain, ECONNRESET} && dynamic_cast<ResponderSocket*>(_tcpSocket.get()) )
                 logInfo("Closed by client (ECONNRESET)");
             else
-                logError("Closed with error %s", error.description().c_str());
+                logError("Closed with error %s", logDescription(error).c_str());
             _tcpSocket->cancelCallbacks();
             socket()->closed(error);
             releaseSocket();

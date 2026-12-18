@@ -177,6 +177,26 @@ CBL_CORE_API void c4log_warnOnErrors(bool) C4API;
 /** Returns true if warn-on-errors is on; see \ref c4log_warnOnErrors. Default is false.*/
 CBL_CORE_API bool c4log_getWarnOnErrors(void) C4API;
 
+#ifdef COUCHBASE_ENTERPRISE
+
+/** Categories of data that LiteCore can tag in its log messages. */
+typedef C4_OPTIONS(uint8_t, C4LogTagFlags){
+        kC4LogTagUserData   = 0x01,  ///< User data, tagged with <ud> and </ud>
+        kC4LogTagSystemData = 0x02,  ///< System data, tagged with <sd> and </sd>
+        kC4LogTagMetaData   = 0x04,  ///< Metadata, tagged with <md> and </md>
+};
+
+/** Sets which categories of data LiteCore tags in its log messages.
+    Values of a category in `flags` are wrapped in that category's tags. Values of
+    other categories are written without tags. Pass 0 to turn tagging off. The tags
+    are written to every log output: the binary log file, the callback and the
+    console observer.
+    This setting is global to the entire process, and applies to messages logged after
+    the call returns. The default is kC4LogTagUserData. */
+CBL_CORE_API void c4log_setTagging(C4LogTagFlags flags) C4API;
+
+#endif
+
 /** Registers a handler with the C++ runtime that will log a backtrace when an uncaught C++
     exception occurs, just before the process aborts. */
 CBL_CORE_API void c4log_enableFatalExceptionBacktrace(void) C4API;

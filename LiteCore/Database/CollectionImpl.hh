@@ -77,10 +77,10 @@ namespace litecore {
         std::string loggingClassName() const override { return "Collection"; }
 
         std::string loggingIdentifier() const override {  // Logging API
-            if ( _usuallyFalse(!isValid()) ) { return stringprintf("Closed collection %.*s", SPLAT(_name)); }
+            if ( _usuallyFalse(!isValid()) ) { return "Closed collection " + logTag(kLogTagMetadata, _name); }
 
             auto dbName = _database->getName();
-            return stringprintf("%.*s/%.*s", SPLAT(dbName), SPLAT(_name));
+            return logTag(kLogTagMetadata, stringprintf("%.*s/%.*s", SPLAT(dbName), SPLAT(_name)));
         }
 
         KeyStore& keyStore() const {

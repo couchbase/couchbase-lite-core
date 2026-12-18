@@ -64,7 +64,7 @@ namespace litecore {
 
     DatabasePool::~DatabasePool() { close(); }
 
-    string DatabasePool::loggingIdentifier() const { return _dbName; }
+    string DatabasePool::loggingIdentifier() const { return logTag(kLogTagMetadata, _dbName); }
 
     void DatabasePool::close() {
         unique_lock lock(_mutex);

@@ -20,6 +20,7 @@
 #include "FilePath.hh"
 #include "Error.hh"
 #include "c4Base.h"  // for c4_now()
+#include <cstring>
 #include <string>
 #include <fstream>
 #include <iostream>
@@ -47,6 +48,54 @@ namespace litecore {
     }  // namespace loginternal
 
     atomic<LogDomain*> LogDomain::sFirstDomain = nullptr;
+
+#ifdef COUCHBASE_ENTERPRISE
+    // One bit per class, so that one load reads all of them consistently.
+    // Constant-initialized, so it's valid before any static constructor runs.
+    static atomic<LogTags> sEnabledLogTags{kDefaultLogTags};
+
+    // The default ordering, seq_cst: a thread that observes a new value also sees every write made
+    // before it was set.
+    LogTags enabledLogTags() noexcept { return sEnabledLogTags.load(); }
+
+    void setEnabledLogTags(LogTags tags) noexcept { sEnabledLogTags.store(LogTags(tags & kAllLogTags)); }
+
+    void setLogTagsEnabled(LogTags tags, bool enabled) noexcept {
+        if ( enabled ) sEnabledLogTags.fetch_or(tags);
+        else
+            sEnabledLogTags.fetch_and(LogTags(~tags));
+    }
+#endif
+
+    string logTag(LogTag tag, fleece::slice value) {
+        string_view tagName;
+        if ( enabledLogTags() & tag ) {
+            switch ( tag ) {
+                case kLogTagUserData:
+                    tagName = "ud";
+                    break;
+                case kLogTagSystemData:
+                    tagName = "sd";
+                    break;
+                case kLogTagMetadata:
+                    tagName = "md";
+                    break;
+            }
+        }
+        if ( tagName.empty() ) return string(value);
+
+        // Log calls pass the result to "%s", which reads it as a C string, up to its first NUL byte.
+        // Read the value the same way, so that the closing tag comes before any NUL. (A slice isn't
+        // necessarily NUL-terminated, so the length is bounded by its size.)
+        size_t size = value.buf ? strnlen((const char*)value.buf, value.size) : 0;
+
+        string result;
+        result.reserve(size + 2 * tagName.size() + 5);
+        result.append("<").append(tagName).append(">");
+        result.append(string_view((const char*)value.buf, size));
+        result.append("</").append(tagName).append(">");
+        return result;
+    }
 
     static LogDomain ActorLog_("Actor");
     LogDomain&       ActorLog = ActorLog_;

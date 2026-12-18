@@ -40,7 +40,7 @@ namespace litecore {
             if ( !file ) {
                 file              = new Shared(pathStr);
                 sFileMap[pathStr] = file;
-                file->_logDebug("created for DataFile %p at %s", dataFile, pathStr.c_str());
+                file->_logDebug("created for DataFile %p at %s", dataFile, LOG_SD(pathStr));
             } else {
                 file->_logDebug("adding DataFile %p", dataFile);
             }
@@ -98,7 +98,7 @@ namespace litecore {
             unique_lock<mutex> lock(_mutex);
             if ( condemn ) {
                 mustNotBeCondemned();
-                LogVerbose(DBLog, "Preparing to delete DataFile %s", path.c_str());
+                LogVerbose(DBLog, "Preparing to delete DataFile %s", LOG_SD(path));
             }
             _condemned = condemn;
         }
@@ -132,7 +132,7 @@ namespace litecore {
 
 
       protected:
-        Shared(const string& p) : Logging(DBLog), path(p) { logVerbose("Path=%s Instantiated", p.c_str()); }
+        Shared(const string& p) : Logging(DBLog), path(p) { logVerbose("Path=%s Instantiated", LOG_SD(p)); }
 
         ~Shared() {
             logDebug("destructing");

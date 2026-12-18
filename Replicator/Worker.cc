@@ -17,6 +17,7 @@
 #include "Logging.hh"
 #include "StringUtil.hh"
 #include "HTTPTypes.hh"
+#include <optional>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -36,7 +37,19 @@ namespace litecore::repl {
 
     LogDomain SyncBusyLog("SyncBusy", LogLevel::Warning);
 
-    static void writeRedacted(Dict dict, stringstream& s) {
+    // The class of data in the value of a logged option, if it is to be tagged.
+    static std::optional<LogTag> logTagOfOption(slice key) {
+        if ( key == slice(kC4ReplicatorOptionDocIDs) || key == slice(kC4ReplicatorOptionChannels)
+             || key == slice(kC4ReplicatorOptionFilterParams) )
+            return kLogTagUserData;  // replication filter values
+        if ( key == slice(kC4ReplicatorOptionFilter) || key == slice(kC4ReplicatorOptionRemoteDBUniqueID) )
+            return kLogTagMetadata;  // filter name, remote database ID
+        if ( key == slice(kC4ReplicatorOptionProxyServer) || key == slice(kC4SocketOptionNetworkInterface) )
+            return kLogTagSystemData;  // this device's proxy settings and network interface
+        return std::nullopt;
+    }
+
+    static void writeRedacted(Dict dict, stringstream& s, std::optional<LogTag> tag = std::nullopt) {
         s << "{";
         int n = 0;
         for ( Dict::iterator i(dict); i; ++i ) {
@@ -44,11 +57,14 @@ namespace litecore::repl {
             slice key = i.keyString();
             if ( Options::kWhiteListOfKeysToLog.find(key) == Options::kWhiteListOfKeysToLog.end() ) continue;
             s << key << ":";
+            auto valueTag = tag ? tag : logTagOfOption(key);
             if ( i.value().asDict() ) {
-                writeRedacted(i.value().asDict(), s);
+                writeRedacted(i.value().asDict(), s, valueTag);
             } else {
                 alloc_slice json(i.value().toJSON5());
-                s << json;
+                if ( valueTag ) s << logTag(*valueTag, json);
+                else
+                    s << json;
             }
         }
         s << "}";
@@ -68,7 +84,7 @@ namespace litecore::repl {
             }
             s << "{Coll#" << i++ << "}"
               << " "
-              << "\"" << collectionSpecToPath(c.collectionSpec).asString() << "\": {"
+              << "\"" << logTag(kLogTagMetadata, collectionSpecToPath(c.collectionSpec)) << "\": {"
               << "\"Push\": " << kModeNames[c.push] << ", "
               << "\"Pull\": " << kModeNames[c.pull] << ", "
               << "Options=";
@@ -88,7 +104,7 @@ namespace litecore::repl {
         , _options(options)
         , _parent(parent)
         , _db(std::move(dbAccess))
-        , _loggingID(parent ? parent->replicator()->loggingName() : connection->name())
+        , _loggingID(parent ? parent->replicator()->loggingName() : logTag(kLogTagUserData, connection->name()))
         , _connection(connection)
         , _status{(connection->state() >= Connection::kConnected) ? kC4Busy : kC4Connecting}
         , _collectionSpec(coll != kNotCollectionIndex ? replicator()->collectionSpec(coll) : C4CollectionSpec{})
@@ -106,7 +122,7 @@ namespace litecore::repl {
 
     Worker::~Worker() {
         if ( _importance ) logStats();
-        logDebug("destructing (%p); actorName='%s'", this, actorName().c_str());
+        logDebug("destructing (%p); actorName='%s'", this, LOG_UD(actorName()));
     }
 
     void Worker::sendRequest(blip::MessageBuilder& builder, const MessageProgressCallback& callback) {
@@ -166,8 +182,8 @@ namespace litecore::repl {
         if ( code == 0 ) {
             // Do not log "unknown error" for (BLIP, 404) as we know of that error
             if ( !(err.domain == "BLIP"_sl && err.code == 404) )
-                LogWarn(SyncLog, "Received unknown error {'%.*s' %d \"%.*s\"} from server", SPLAT(err.domain), err.code,
-                        SPLAT(err.message));
+                LogWarn(SyncLog, "Received unknown error {'%.*s' %d \"%s\"} from server", SPLAT(err.domain), err.code,
+                        LOG_UD(err.message));
             code = kC4ErrorRemoteError;
         }
         return C4Error::make(domain, code, err.message);
@@ -175,17 +191,17 @@ namespace litecore::repl {
 
     void Worker::gotError(const MessageIn* msg) {
         auto err = msg->getError();
-        logError("Got error response: %.*s %d '%.*s'", SPLAT(err.domain), err.code, SPLAT(err.message));
+        logError("Got error response: %.*s %d '%s'", SPLAT(err.domain), err.code, LOG_UD(err.message));
         onError(blipToC4Error(err));
     }
 
     void Worker::gotError(C4Error err) {
-        logError("Got LiteCore error: %s", err.description().c_str());
+        logError("Got LiteCore error: %s", logDescription(err).c_str());
         onError(err);
     }
 
     void Worker::caughtException(const std::exception& x) {
-        logError("Threw C++ exception: %s", x.what());
+        logError("Threw C++ exception: %s", LOG_UD(x.what()));
         onError(C4Error::make(LiteCoreDomain, kC4ErrorUnexpectedError, slice(x.what())));
     }
 

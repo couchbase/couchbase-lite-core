@@ -128,7 +128,7 @@ namespace litecore {
             // Existing index is different, so delete it first:
             deleteIndex(*existingSpec);
         }
-        LogTo(QueryLog, "Creating %s index: %s", spec.typeName(), indexSQL.c_str());
+        LogTo(QueryLog, "Creating %s index: %s", spec.typeName(), LOG_MD(indexSQL));
         exec(indexSQL);
         registerIndex(spec, keyStore->name(), indexTableName);
         return true;
@@ -138,7 +138,7 @@ namespace litecore {
 
     void SQLiteDataFile::deleteIndex(const SQLiteIndexSpec& spec) {
         ensureIndexTableExists();
-        LogTo(QueryLog, "Deleting %s index '%s'", spec.typeName(), spec.name.c_str());
+        LogTo(QueryLog, "Deleting %s index '%s'", spec.typeName(), LOG_MD(spec.name));
         unregisterIndex(spec.name);
         if ( spec.type != IndexSpec::kFullText && spec.type != IndexSpec::kVector )
             exec(CONCAT("DROP INDEX IF EXISTS " << sqlIdentifier(spec.name)));
@@ -183,7 +183,7 @@ namespace litecore {
                 // Move on to delete the unused tables.
             }
 
-            LogTo(QueryLog, "Dropping unused index table '%s'", tableName.c_str());
+            LogTo(QueryLog, "Dropping unused index table '%s'", LOG_MD(tableName));
             exec(CONCAT("DROP TABLE " << sqlIdentifier(tableName) << ""));
 
             static const char* kTriggerSuffixes[]       = {"ins", "del", "upd", "preupdate", "postupdate", nullptr};

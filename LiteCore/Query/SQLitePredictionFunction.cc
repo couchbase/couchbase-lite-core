@@ -14,6 +14,7 @@
 #    include "SQLiteFleeceUtil.hh"
 #    include "PredictiveModel.hh"
 #    include "Array.hh"
+#    include "Error.hh"
 #    include "Logging.hh"
 #    include "StringUtil.hh"
 #    include "Stopwatch.hh"
@@ -50,7 +51,7 @@ namespace litecore {
             if ( QueryLog.willLog(LogLevel::Verbose) ) {
                 auto json = input->toJSONString();
                 if ( json.size() > 200 ) json = json.substr(0, 200) + "...";  // suppress huge base64 image data dumps
-                LogVerbose(QueryLog, "calling prediction(\"%s\", %s)", name, json.c_str());
+                LogVerbose(QueryLog, "calling prediction(\"%s\", %s)", LOG_MD(name), LOG_UD(json));
                 st.start();
             }
 
@@ -62,8 +63,7 @@ namespace litecore {
                     LogVerbose(QueryLog, "    ...prediction returned no result");
                     setResultBlobFromFleeceData(ctx, result);
                 } else {
-                    alloc_slice desc(c4error_getDescription(error));
-                    LogError(QueryLog, "Predictive model '%s' failed: %.*s", name, SPLAT(desc));
+                    LogError(QueryLog, "Predictive model '%s' failed: %s", LOG_MD(name), logDescription(error).c_str());
                     alloc_slice msg = c4error_getMessage(error);
                     sqlite3_result_error(ctx, (const char*)msg.buf, (int)msg.size);
                 }
