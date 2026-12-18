@@ -145,7 +145,12 @@ namespace litecore {
         }
     }
 
-    void C4ReplicatorImpl::stop() noexcept {
+    void C4ReplicatorImpl::stop(int code, string message) noexcept {
+        // https://websocket.org/reference/close-codes/
+        if ( !((code >= 1000 && code <= 1015) || (code > 3000 && code <= 4999)) ) {
+            warn("C4Replicator::stop(%d): invalid close code", code);
+            code = 1000;
+        }
         LOCK(_mutex);
         _cancelStop = false;
         setStatusFlag(kC4Suspended, false);
@@ -157,7 +162,7 @@ namespace litecore {
 
         if ( _replicator ) {
             _status.level = kC4Stopping;
-            _replicator->stop();
+            _replicator->stop(websocket::CloseCode(code), std::move(message));
         } else if ( _status.level != kC4Stopped ) {
             _status.level    = kC4Stopped;
             _status.progress = {};

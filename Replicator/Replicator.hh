@@ -82,7 +82,9 @@ namespace litecore::repl {
 
         void start(bool reset = false, bool synchronous = false);
 
-        void stop() { enqueue(FUNCTION_TO_QUEUE(Replicator::_stop)); }
+        void stop(websocket::CloseCode code = websocket::kCodeNormal, string message = "") {
+            enqueue(FUNCTION_TO_QUEUE(Replicator::_stop), code, std::move(message));
+        }
 
         /** Tears down a Replicator state including any reference cycles.
             The Replicator must have either already stopped, or never started.
@@ -164,7 +166,7 @@ namespace litecore::repl {
         void _onRequestReceived(Retained<blip::MessageIn> msg);
 
         void _start(bool reset);
-        void _stop();
+        void _stop(websocket::CloseCode code = websocket::kCodeNormal, string message = "");
         void _disconnect(websocket::CloseCode closeCode, slice message);
         void _findExistingConflicts();
         bool getLocalCheckpoint(bool reset, CollectionIndex);

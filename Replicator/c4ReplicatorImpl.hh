@@ -59,7 +59,7 @@ namespace litecore {
 
         C4ReplicatorStatus getStatus() const noexcept override;
 
-        void stop() noexcept override;
+        void stop(int code, string message) noexcept override;
 
         virtual void setProperties(AllocedDict properties);
 

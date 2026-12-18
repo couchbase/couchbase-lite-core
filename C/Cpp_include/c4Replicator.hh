@@ -40,8 +40,8 @@ struct C4Replicator
 
     static void validateRemote(const C4Address& addr, slice dbName);
 
-    virtual void start(bool reset = false) noexcept = 0;
-    virtual void stop() noexcept                    = 0;
+    virtual void start(bool reset = false) noexcept                                     = 0;
+    virtual void stop(int webSocketCloseCode = 1000, std::string message = "") noexcept = 0;
     bool         retry() const;
 
     virtual void stopCallbacks() noexcept = 0;

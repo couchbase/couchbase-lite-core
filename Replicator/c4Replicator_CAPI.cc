@@ -79,6 +79,10 @@ void c4repl_start(C4Replicator* repl, bool reset) noexcept { repl->start(reset);
 
 void c4repl_stop(C4Replicator* repl) noexcept { repl->stop(); }
 
+void c4repl_stopWithCode(C4Replicator* repl, int webSocketCloseCode, C4String message) noexcept {
+    repl->stop(webSocketCloseCode, string(message));
+}
+
 bool c4repl_retry(C4Replicator* repl, C4Error* outError) noexcept {
     return tryCatch<bool>(nullptr, [&] {
         if ( repl->retry() ) return true;
