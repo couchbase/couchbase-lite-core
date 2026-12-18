@@ -95,8 +95,17 @@ NODISCARD CBL_CORE_API C4Replicator* c4repl_newWithSocket(C4Database* db, C4Sock
 CBL_CORE_API void c4repl_start(C4Replicator* repl, bool reset) C4API;
 
 /** Tells a replicator to stop. Ignored if in the Stopped state.
+        \note Equivalent to calling `c4repl_stopWithCode(repl, 1000, kC4SliceNull)`.
         \note This function is thread-safe. */
 CBL_CORE_API void c4repl_stop(C4Replicator* repl) C4API;
+
+/** Tells a replicator to stop, sending a specific WebSocket close code and an optional message.
+        Ignored if in the Stopped state.
+        \note This function is thread-safe.
+        @param repl  The replicator.
+        @param webSocketCloseCode WebSocket close code; see https://websocket.org/reference/close-codes/
+        @param message  Human-readable message to send; may be empty or `kC4SliceNull`. */
+CBL_CORE_API void c4repl_stopWithCode(C4Replicator* repl, int webSocketCloseCode, C4String message) C4API;
 
 /** Tells a replicator that's in the offline state to reconnect immediately.
         \note This function is thread-safe.

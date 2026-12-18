@@ -217,9 +217,9 @@ namespace litecore::repl {
         }
     }
 
-    void Replicator::_stop() {
-        logInfo("Told to stop!");
-        _disconnect(websocket::kCodeNormal, {});
+    void Replicator::_stop(websocket::CloseCode closeCode, string message) {
+        logInfo("Told to stop! (code=%d, message=\"%s\")", int(closeCode), message.c_str());
+        _disconnect(closeCode, message);
     }
 
     void Replicator::terminate() {

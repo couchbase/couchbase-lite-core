@@ -82,9 +82,9 @@ namespace litecore {
             return true;
         }
 
-        void stop() noexcept override {
+        void stop(int code, string message) noexcept override {
             cancelScheduledRetry();
-            C4ReplicatorImpl::stop();
+            C4ReplicatorImpl::stop(code, std::move(message));
         }
 
         // Called by the client when it determines the remote host is [un]reachable.
