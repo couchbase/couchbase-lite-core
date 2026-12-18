@@ -286,12 +286,11 @@ namespace litecore {
                               slice(newKey->bytes, kEncryptionKeySize[newKey->algorithm]));
             _config.encryptionKey = *newKey;
 
-            // After successful rekey, the DataFile needs to be reopened:
-            _dataFile->reopen();
-
-            // Finally install the rekeyed BlobStore:
+            // Install the rekeyed BlobStore:
             finishPendingBlobStoreSwap();
 
+            // After successful rekey, the DataFile needs to be reopened:
+            _dataFile->reopen();
             _dataFile->_logInfo("Finished rekeying database!");
         }
         startBackgroundTasks();
