@@ -1,8 +1,28 @@
 on:
   workflow_call: # So it can be used by our other repos
+    inputs:
+      assignee:
+        description: "GitHub username to assign to the PR (optional)"
+        required: false
+        type: string
+      reviewer:
+        description: "DEPRECATED: alias for assignee, use assignee instead"
+        required: false
+        type: string
   pull_request:  # And also be used for itself
     types: [opened]
-    branches: ['release/**']
+
+    branches: ["release/**"]
+    paths:
+      - "C/**"
+      - "Crypto/**"
+      - "LiteCore/**"
+      - "MSVC/**"
+      - "Networking/**"
+      - "Replicator/**"
+      - "REST/**"
+      - "vendor/fleece"
+
   workflow_dispatch:  # manual trigger via GitHub UI
 
 jobs:
@@ -23,7 +43,25 @@ jobs:
             Please confirm this PR is one of the following:
 
             - [ ] A response to a customer ask
-            - [ ] A change per our security policy
-            - [ ] A non-functional change (i.e. changes needed for building an older version)
+            - [ ] An approved backport
+            - [ ] A non-functional change (e.g. changes needed for building an older version)
+            - [ ] A bug fix for a x.y.0 release
             - [ ] A change that has been granted an exception (please comment)`
+            })
+      - uses: actions/github-script@v7
+        if: ${{ inputs.assignee != '' || inputs.reviewer != '' }}
+        env:
+          ASSIGNEE: ${{ inputs.assignee }}
+          REVIEWER: ${{ inputs.reviewer }}
+        with:
+          script: |
+            if (process.env.REVIEWER) {
+              core.warning("The 'reviewer' input is deprecated and is now an alias for 'assignee'. Please switch to 'assignee'.");
+            }
+            const assignee = process.env.ASSIGNEE || process.env.REVIEWER;
+            await github.rest.issues.addAssignees({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              assignees: [assignee]
             })
