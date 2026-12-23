@@ -760,8 +760,10 @@ namespace litecore {
         // ++transactionLevel later
         checkOpen();
 
+        // BEGIN can fail (for example with SQLITE_BUSY_SNAPSHOT). Only record
+        // a transaction level once the transaction has actually started.
+        if ( _transactionLevel == 0 ) { _transaction = new ExclusiveTransaction(_dataFile.get()); }
         if ( ++_transactionLevel == 1 ) {
-            _transaction = new ExclusiveTransaction(_dataFile.get());
             forAllOpenCollections([&](C4Collection* coll) { asInternal(coll)->transactionBegan(); });
         }
     }
