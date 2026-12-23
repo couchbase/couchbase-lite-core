@@ -501,5 +501,7 @@ _c4peersync_free
 
 _c4socket_fromNative2
 
+_c4log_setTagging
+
 # Apple specific
 _FLEncoder_WriteNSObject

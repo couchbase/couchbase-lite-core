@@ -52,6 +52,46 @@ namespace litecore {
     /// Text that replaces a secret removed from a log message ("scrubbing").
     static constexpr const char* kLogScrubMarker = "***";
 
+    /// Classes of data that log messages tag, following Sync Gateway's classification.
+    /// Bit flags, combined as \ref LogTags.
+    enum LogTag : uint8_t {
+        /// <ud>: document IDs, contents and property paths, query text, full remote URLs, remote IP
+        /// addresses, names set by people, text sent by the remote, error messages
+        kLogTagUserData = 1 << 0,
+        /// <sd>: this device's network interfaces, IP addresses and proxy settings, file paths,
+        /// OS and device details
+        kLogTagSystemData = 1 << 1,
+        /// <md>: database, scope, collection and index names, generated SQL, remote host names and
+        /// certificates, revision IDs, version vectors, sequences, remote database IDs
+        kLogTagMetadata = 1 << 2,
+    };
+
+    /// A set of \ref LogTag flags.
+    using LogTags = uint8_t;
+
+    static constexpr LogTags kAllLogTags = kLogTagUserData | kLogTagSystemData | kLogTagMetadata;
+
+#ifdef COUCHBASE_ENTERPRISE
+    /// The classes that are enabled at startup, until `c4log_setTagging` replaces the set.
+    static constexpr LogTags kDefaultLogTags = kLogTagUserData;
+
+    /// The classes whose values are tagged in log messages. Global to the process and thread-safe.
+    LogTags enabledLogTags() noexcept;
+
+    /// Enables exactly the classes in `tags`, and disables the others. Bits that aren't a class
+    /// are ignored.
+    /// Thread-safe and sequentially consistent, like \ref setLogTagsEnabled.
+    void setEnabledLogTags(LogTags tags) noexcept;
+
+    /// Enables or disables every class in `tags`, and leaves the others unchanged.
+    /// Thread-safe and sequentially consistent: a thread that observes the new value also sees
+    /// every write the calling thread made before this call.
+    void setLogTagsEnabled(LogTags tags, bool enabled) noexcept;
+#else
+    // Tagging is an Enterprise Edition feature; in Community Edition no class is ever enabled.
+    constexpr LogTags enabledLogTags() noexcept { return 0; }
+#endif
+
     static constexpr size_t kNumLogLevels = 5;  ///< Number of active levels, Debug...Error
 
     enum class LogObjectRef : unsigned { None = 0 };

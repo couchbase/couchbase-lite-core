@@ -79,3 +79,5 @@ c4peersync_getPeerInfo
 c4peersync_free
 
 c4socket_fromNative2
+
+c4log_setTagging
