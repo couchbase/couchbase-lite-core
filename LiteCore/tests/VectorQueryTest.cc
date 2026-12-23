@@ -608,7 +608,7 @@ TEST_CASE_METHOD(SIFTVectorQueryTest, "Index isTrained API", "[Query][.VectorSea
     store->createIndex("sentence", "[[\".sentence\"]]", IndexSpec::kFullText, IndexSpec::FTSOptions{"english", true});
 
     auto              dbPath = db->filePath().dir();
-    auto              parts  = FilePath::splitPath(dbPath.path().substr(0, dbPath.path().size() - 1));
+    auto              parts  = FilePath::splitPath(dbPath.path());
     C4DatabaseConfig2 dbConfig{slice(parts.first), kC4DB_Create};
 
     auto                       fileNameParts = FilePath::splitExtension(parts.second);

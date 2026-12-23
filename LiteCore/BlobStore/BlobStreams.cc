@@ -15,6 +15,7 @@
 #include "EncryptedStream.hh"
 #include "Error.hh"
 #include "Logging.hh"
+#include <filesystem>
 
 namespace litecore {
     using namespace std;
@@ -38,7 +39,7 @@ namespace litecore {
 
     BlobWriteStream::BlobWriteStream(const string& blobsDir, EncryptionAlgorithm algorithm, slice encryptionKey) {
         FILE* file;
-        _tmpPath = FilePath(blobsDir, "incoming_").mkTempFile(&file);
+        _tmpPath = FilePath(pathFromUTF8(blobsDir) / "incoming_").mkTempFile(&file);
         _writer  = shared_ptr<WriteStream>{new FileWriteStream(file)};
         if ( algorithm != EncryptionAlgorithm::kNoEncryption )
             _writer = make_shared<EncryptedWriteStream>(_writer, algorithm, encryptionKey);
@@ -74,7 +75,15 @@ namespace litecore {
         close();
         if ( !dstPath.exists() ) {
             _tmpPath.setReadOnly(true);
-            _tmpPath.moveTo(dstPath);
+            try {
+                _tmpPath.moveTo(dstPath);
+            } catch ( ... ) {
+                // A concurrent install of the same blob may have created dstPath after the check above.
+                // On Windows, renaming over the (read-only) existing file then fails; that is fine since
+                // the identical blob is already in place.
+                if ( !dstPath.exists() ) throw;
+                deleteTempFile();
+            }
         } else {
             // If the destination already exists, then this blob
             // already exists and doesn't need to be written again

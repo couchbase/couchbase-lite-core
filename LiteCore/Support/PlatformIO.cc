@@ -14,6 +14,8 @@
 
 #    include "PlatformIO.hh"
 #    include <direct.h>
+#    include <io.h>
+#    include <fcntl.h>
 #    include <sys/types.h>
 #    include <sys/stat.h>
 #    include <atlbase.h>
@@ -61,6 +63,10 @@ namespace litecore {
                                     int MIGRATE_2(access_u8, ::_waccess, int);
 
     FILE* MIGRATE_2S(fopen_u8, ::_wfopen)
+
+            int open_u8(const char* path, int flags, int mode) {
+        MIGRATE_ARG(path, ::_wopen(wpath, flags, mode));
+    }
 
 }  // namespace litecore
 

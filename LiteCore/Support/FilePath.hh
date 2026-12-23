@@ -18,6 +18,8 @@
 #include <ctime>
 #include <string_view>
 #include <utility>
+#include <filesystem>
+#include "NumConversion.hh"
 
 namespace fleece {
     struct slice;
@@ -26,20 +28,47 @@ namespace fleece {
 
 namespace litecore {
 
+    /** Converts a UTF-8 string to a filesystem path. (On Windows, constructing a path from a
+        narrow string would otherwise use the ANSI code page.) */
+    inline std::filesystem::path pathFromUTF8(std::string_view s) {
+#ifdef _MSC_VER
+        return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+#else
+        return std::filesystem::path(s);
+#endif
+    }
+
+    /** Converts a filesystem path to a UTF-8 string. */
+    inline std::string pathToUTF8(const std::filesystem::path& p) {
+#ifdef _MSC_VER
+        auto u = p.u8string();
+        return std::string(reinterpret_cast<const char*>(u.data()), u.size());
+#else
+        return p.string();
+#endif
+    }
+
     /** A simple cross-platform class for working with files and paths.
         An instance represents a filesystem path, with the filename split out from the directory
         name. A path that is a directory has an empty filename. */
     class FilePath {
       public:
         /** Constructs a FilePath from a filesystem path. */
-        explicit FilePath(std::string_view path) { tie(_dir, _file) = splitPath(path); }
+        FilePath(std::filesystem::path&& path);
+
+        FilePath(const std::filesystem::path& path);
+
+        /** Constructs a FilePath from a UTF-8 string. A trailing separator marks the path as a
+            directory, even if it doesn't exist (yet). */
+        FilePath(const std::string& path);
+        FilePath(std::string_view path);
+        FilePath(const char* path);
 
         FilePath();
 
-        /** Constructs a FilePath from a directory name and a filename in that directory. */
-        FilePath(std::string&& dirName, std::string&& fileName);
-        FilePath(std::string_view dirName, std::string_view fileName);
-        FilePath(const char* dirName, const char* fileName);
+        /** Constructs a FilePath that is known to be a directory, even if it doesn't exist (yet).
+            Without this, a path without a trailing separator is a directory only if it exists. */
+        static FilePath directory(const std::string& path);
 
         /** Returns a folder with a predefined name that serves as a location for temporary
             files.  
@@ -50,23 +79,27 @@ namespace litecore {
 
         //////// DIRECTORY & FILE NAMES:
 
-        [[nodiscard]] bool isDir() const { return _file.empty(); }
+        /** True if the path was given with a trailing separator, or is an existing directory. */
+        [[nodiscard]] bool isDir() const { return _dirIntent || existsAsDir(); }
 
-        [[nodiscard]] FilePath dir() const { return {_dir, ""}; }
+        [[nodiscard]] FilePath dir() const { return isDir() ? *this : parentDir(); }
 
-        [[nodiscard]] const std::string& dirName() const { return _dir; }
+        /** Returns the full path of the directory, with a trailing separator. */
+        [[nodiscard]] std::string dirName() const;
 
-        [[nodiscard]] const std::string& fileName() const { return _file; }
+        [[nodiscard]] std::string fileName() const { return !isDir() ? pathToUTF8(_path.filename()) : ""; }
 
-        [[nodiscard]] std::string fileOrDirName() const;
+        [[nodiscard]] std::string fileOrDirName() const { return pathToUTF8(_path.filename()); }
 
-        [[nodiscard]] std::string path() const { return _dir + _file; }
+        [[nodiscard]] std::string path() const { return pathToUTF8(_path); }
 
-        /** Returns a canonical standard form of the path by resolving symbolic links, normalizing
-            capitalization (in case-insensitive filesystems), etc. */
+        /** Returns a canonical standard form of the path: absolute, with `.` and `..` resolved and,
+            except on Windows, symbolic links resolved. A directory must exist, but a file need not. */
         [[nodiscard]] std::string canonicalPath() const;
 
         explicit operator std::string() const { return path(); }
+
+        operator std::filesystem::path() const { return _path; }
 
         explicit operator fleece::alloc_slice() const;
 
@@ -76,8 +109,9 @@ namespace litecore {
 
         //////// FILENAME EXTENSIONS:
 
-        [[nodiscard]] std::string unextendedName() const;
-        [[nodiscard]] std::string extension() const;
+        [[nodiscard]] std::string unextendedName() const { return pathToUTF8(_path.stem()); }
+
+        [[nodiscard]] std::string extension() const { return pathToUTF8(_path.extension()); }
 
         /** Adds a filename extension. `ext` may or may not start with '.'.
             Cannot be called on directories. */
@@ -109,14 +143,23 @@ namespace litecore {
 
         /////// FILESYSTEM OPERATIONS:
 
-        [[nodiscard]] bool exists() const noexcept;
-        [[nodiscard]] bool existsAsDir() const noexcept;
-        void               mustExistAsDir() const;
+        [[nodiscard]] bool exists() const noexcept {
+            std::error_code ec;
+            return std::filesystem::exists(_path, ec);
+        }
+
+        [[nodiscard]] bool existsAsDir() const noexcept {
+            std::error_code ec;
+            return std::filesystem::is_directory(_path, ec);
+        }
+
+        void mustExistAsDir() const;
 
         /** Returns the size of the file in bytes, or -1 if the file does not exist. */
         [[nodiscard]] int64_t dataSize() const;
 
-        /** Returns the date at which this file was last modified, or -1 if the file does not exist */
+        /** Returns the date at which this file was last modified, or -1 if the file does not exist.
+            Other errors, such as lack of permission, throw. */
         [[nodiscard]] time_t lastModified() const;
 
         /**
@@ -176,8 +219,10 @@ namespace litecore {
         static std::pair<std::string, std::string> splitExtension(const std::string& filename);
 
       private:
-        std::string _dir;   // Directory; always non-empty, always ends with separator ('/')
-        std::string _file;  // Filename, or empty if this represents a directory
+        [[nodiscard]] FilePath asDirectory() const;
+
+        std::filesystem::path _path;
+        bool                  _dirIntent = false;  // path was given with a trailing separator
     };
 
 }  // namespace litecore
