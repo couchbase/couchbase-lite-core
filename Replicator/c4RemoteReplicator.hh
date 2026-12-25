@@ -73,7 +73,7 @@ namespace litecore {
             if ( _status.level >= kC4Connecting ) return true;
             if ( _status.level == kC4Stopped )
                 C4Error::raise(LiteCoreDomain, kC4ErrorUnsupported, "Replicator is stopped");
-            logInfo("Retrying connection to %s (attempt #%u)...", LOG_UD(_url), _retryCount + 1);
+            logInfo("Retrying connection to %" LOG_FMT_DOTS " (attempt #%u)...", LOG_UD(SPLAT(_url)), _retryCount + 1);
             if ( !_restart(false) ) {
                 UNLOCK();
                 notifyStateChanged();

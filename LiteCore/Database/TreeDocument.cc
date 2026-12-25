@@ -81,10 +81,11 @@ namespace litecore {
         // Such methods should call requireRevisions instead.
         [[nodiscard]] bool loadRevisions() const override {
             if ( !_revTree.revsAvailable() ) {
-                LogTo(DBLog, "Need to read rev-tree of doc '%s'", LOG_UD(_docID));
+                LogTo(DBLog, "Need to read rev-tree of doc '%" LOG_FMT_DOTS "'", LOG_UD(SPLAT(_docID)));
                 alloc_slice curRev = _selectedRevID;
                 if ( !const_cast<TreeDocument*>(this)->_revTree.read(kEntireBody) ) {
-                    LogTo(DBLog, "Couldn't read matching rev-tree of doc '%s'; it's been updated", LOG_UD(_docID));
+                    LogTo(DBLog, "Couldn't read matching rev-tree of doc '%" LOG_FMT_DOTS "'; it's been updated",
+                          LOG_UD(SPLAT(_docID)));
                     return false;
                 }
                 const_cast<TreeDocument*>(this)->selectRevision(curRev, true);
@@ -185,9 +186,10 @@ namespace litecore {
             // Warn the client if there was a gap in the rev history
             if ( historyGap > 0 ) {
                 LogTo(DBLog,
-                      "There was a %u revisions gap in the revision history of document %s. This could be indicative "
+                      "There was a %u revisions gap in the revision history of document %" LOG_FMT_DOTS
+                      ". This could be indicative "
                       "of a problem with replication or document mutation.",
-                      historyGap, LOG_UD(_docID));
+                      historyGap, LOG_UD(SPLAT(_docID)));
             }
 
             return alloc_slice(historyStream.str());
@@ -378,7 +380,8 @@ namespace litecore {
             if ( pruneLosingBranch && !losingRev->isLatestRemoteRevision() ) {
                 // Purge its branch entirely
                 purgeRevision(losingRevID);
-                LogTo(DBLog, "Resolved conflict, purging branch '%s' #%s", LOG_UD(_docID), LOG_MD(losingRevID));
+                LogTo(DBLog, "Resolved conflict, purging branch '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS,
+                      LOG_UD(SPLAT(_docID)), LOG_MD(SPLAT(losingRevID)));
             } else if ( !losingRev->isClosed() ) {
                 // or just put a tombstone on top of it
                 selectRevision(losingRev);
@@ -387,8 +390,9 @@ namespace litecore {
                 rq.history         = (C4String*)&losingRevID;
                 rq.historyCount    = 1;
                 Assert(putNewRevision(rq, nullptr));
-                LogTo(DBLog, "Resolved conflict, deleting branch '%s' #%s with #%s", LOG_UD(_docID),
-                      LOG_MD(losingRevID), LOG_MD(_selected.revID));
+                LogTo(DBLog,
+                      "Resolved conflict, deleting branch '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " with #%" LOG_FMT_DOTS,
+                      LOG_UD(SPLAT(_docID)), LOG_MD(SPLAT(losingRevID)), LOG_MD(SPLAT(_selected.revID)));
             }
 
             if ( mergedBody.buf ) {
@@ -407,7 +411,8 @@ namespace litecore {
                 rq.history         = (C4String*)&winningRevID;
                 rq.historyCount    = 1;
                 Assert(putNewRevision(rq, nullptr));
-                LogTo(DBLog, "Resolved conflict, adding rev '%s' #%s", LOG_UD(_docID), LOG_MD(_selected.revID));
+                LogTo(DBLog, "Resolved conflict, adding rev '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS, LOG_UD(SPLAT(_docID)),
+                      LOG_MD(SPLAT(_selected.revID)));
             } else if ( winningRev->sequence == _sequence ) {
                 // CBL-1089
                 // In this case the winning revision both had no body, meaning that it
@@ -474,9 +479,10 @@ namespace litecore {
                         *outError = c4error_make(LiteCoreDomain, kC4ErrorConflict, nullslice);
                     } else {
                         alloc_slice cur = _revTree.currentRevision()->revID.expanded();
-                        Warn("Missing base rev for delta! Inserting rev %s, delta base is %s, "
-                             "doc current rev is %s",
-                             LOG_MD(rq.history[0]), LOG_MD(rq.deltaSourceRevID), LOG_MD(cur));
+                        Warn("Missing base rev for delta! Inserting rev %" LOG_FMT_DOTS ", delta base is %" LOG_FMT_DOTS
+                             ", "
+                             "doc current rev is %" LOG_FMT_DOTS,
+                             LOG_MD(SPLAT(rq.history[0])), LOG_MD(SPLAT(rq.deltaSourceRevID)), LOG_MD(SPLAT(cur)));
                     }
                 }
                 return -1;
@@ -490,8 +496,11 @@ namespace litecore {
             if ( commonAncestor < 0 ) {
                 if ( outError ) {
                     alloc_slice current = _revTree.revID().expanded();
-                    LogWarn(DBLog, "putExistingRevision '%s' #%s ; currently #%s --> %d", LOG_UD(_docID),
-                            LOG_MD(rq.history[0]), LOG_MD(current), -commonAncestor);
+                    LogWarn(DBLog,
+                            "putExistingRevision '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " ; currently #%" LOG_FMT_DOTS
+                            " --> %d",
+                            LOG_UD(SPLAT(_docID)), LOG_MD(SPLAT(rq.history[0])), LOG_MD(SPLAT(current)),
+                            -commonAncestor);
                     if ( commonAncestor == -409 ) *outError = {LiteCoreDomain, kC4ErrorConflict};
                     else
                         *outError = c4error_make(LiteCoreDomain, kC4ErrorBadRevisionID,
@@ -510,8 +519,11 @@ namespace litecore {
                         // CBL-578: Sometimes due to the parallel nature of the rev responses, older
                         // revs come in after newer ones.  In this case, we will just ignore the older
                         // rev that has come through
-                        LogTo(DBLog, "Document \"%s\" received older revision %s after %s, ignoring...", LOG_UD(_docID),
-                              LOG_MD(newRev->revID.expanded()), LOG_MD(oldRev->revID.expanded()));
+                        LogTo(DBLog,
+                              "Document \"%" LOG_FMT_DOTS "\" received older revision %" LOG_FMT_DOTS
+                              " after %" LOG_FMT_DOTS ", ignoring...",
+                              LOG_UD(SPLAT(_docID)), LOG_MD(SPLAT(newRev->revID.expanded())),
+                              LOG_MD(SPLAT(oldRev->revID.expanded())));
                         return (int32_t)oldRev->revID.generation();
                     }
 
@@ -531,8 +543,11 @@ namespace litecore {
                     } else {
                         effect = "doing nothing";
                     }
-                    LogTo(DBLog, "c4doc_put detected server-side branch-switch: \"%s\" %s to %s; %s", LOG_UD(_docID),
-                          LOG_MD(oldRev->revID.expanded()), LOG_MD(newRev->revID.expanded()), effect);
+                    LogTo(DBLog,
+                          "c4doc_put detected server-side branch-switch: \"%" LOG_FMT_DOTS "\" %" LOG_FMT_DOTS
+                          " to %" LOG_FMT_DOTS "; %s",
+                          LOG_UD(SPLAT(_docID)), LOG_MD(SPLAT(oldRev->revID.expanded())),
+                          LOG_MD(SPLAT(newRev->revID.expanded())), effect);
                 }
                 _revTree.setLatestRevisionOnRemote(rq.remoteDBID, newRev);
                 _revTree.keepBody(newRev);
@@ -586,8 +601,9 @@ namespace litecore {
                 if ( keyStore().dataFile().willLog(LogLevel::Verbose) ) {
                     alloc_slice revID = newRev->revID.expanded();
                     keyStore().dataFile()._logVerbose(
-                            "%-s '%s' rev #%s as seq %s", ((rq.revFlags & kRevDeleted) ? "Deleted" : "Saved"),
-                            LOG_UD(rq.docID), LOG_MD(revID), LOG_MD(std::to_string((uint64_t)_revTree.sequence())));
+                            "%-s '%" LOG_FMT_DOTS "' rev #%" LOG_FMT_DOTS " as seq %" LOG_FMT_U64,
+                            ((rq.revFlags & kRevDeleted) ? "Deleted" : "Saved"), LOG_UD(SPLAT(rq.docID)),
+                            LOG_MD(SPLAT(revID)), LOG_MD(_revTree.sequence()));
                 }
             } else {
                 _revTree.updateMeta();

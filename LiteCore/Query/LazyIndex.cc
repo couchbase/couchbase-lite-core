@@ -88,12 +88,12 @@ namespace litecore {
                     SQLiteIndexSpec spec = getSpec();
                     if ( auto vecOpts = spec.vectorOptions() ) dimension = vecOpts->dimensions;
                     if ( !indexedSequences.read_json(spec.indexedSequences) )
-                        LogError(QueryLog, "Couldn't parse index's indexedSequences: %s",
-                                 LOG_MD(spec.indexedSequences));
+                        LogError(QueryLog, "Couldn't parse index's indexedSequences: %" LOG_FMT_DOTS,
+                                 LOG_MD(FMTSLICE(spec.indexedSequences)));
                 }
                 curSeq = _sqlKeyStore.lastSequence();
-                LogTo(QueryLog, "LazyIndex: Indexed sequences of %s are %s ; latest seq is %s", LOG_MD(_indexName),
-                      LOG_MD(indexedSequences.to_string()), LOG_MD(std::to_string((unsigned long long)curSeq)));
+                LogTo(QueryLog, "LazyIndex: Indexed sequences of %s are %s ; latest seq is %" LOG_FMT_U64,
+                      LOG_MD(_indexName), LOG_MD(indexedSequences.to_string()), LOG_MD(curSeq));
                 if ( indexedSequences.contains(sequence_t{1}, curSeq + 1) ) break;  // Index is up-to-date
 
                 // Find the first missing sequence:

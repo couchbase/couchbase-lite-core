@@ -328,12 +328,14 @@ void c4log_warnOnErrors(bool warn) noexcept { error::sWarnOnError = warn; }
 
 bool c4log_getWarnOnErrors() noexcept { return error::sWarnOnError; }
 
-#ifdef COUCHBASE_ENTERPRISE
 static_assert(C4LogTagFlags(kC4LogTagUserData) == C4LogTagFlags(kLogTagUserData)
                       && C4LogTagFlags(kC4LogTagSystemData) == C4LogTagFlags(kLogTagSystemData)
                       && C4LogTagFlags(kC4LogTagMetaData) == C4LogTagFlags(kLogTagMetadata),
               "C4LogTagFlags must match LogTag");
 
+C4LogTagFlags c4log_getTaggingFlags() noexcept { return C4LogTagFlags(enabledLogTags()); }
+
+#ifdef COUCHBASE_ENTERPRISE
 void c4log_setTagging(C4LogTagFlags flags) noexcept { setEnabledLogTags(LogTags(flags)); }
 #endif
 

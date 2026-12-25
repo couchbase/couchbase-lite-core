@@ -286,8 +286,9 @@ namespace litecore {
         }
 
         setStatusFlag(kC4Suspended, false);
-        logInfo("Starting Replicator %s with config: {%s} and endpoint: %s", _replicator->loggingName().c_str(),
-                std::string(*_options).c_str(), LOG_UD(_replicator->remoteURL()));
+        logInfo("Starting Replicator %s with config: {%s} and endpoint: %" LOG_FMT_DOTS,
+                _replicator->loggingName().c_str(), std::string(*_options).c_str(),
+                LOG_UD(SPLAT(_replicator->remoteURL())));
         _selfRetain = this;  // keep myself alive till Replicator stops
         updateStatusFromReplicator(_replicator->status());
         _responseHeaders = nullptr;

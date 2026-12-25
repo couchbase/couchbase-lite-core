@@ -163,12 +163,11 @@ namespace litecore {
         if ( _continuous ) {
             if ( newQE ) {
                 if ( _currentEnumerator && !_currentEnumerator->obsoletedBy(newQE) ) {
-                    logVerbose("Results unchanged at seq %s (%.3fms)",
-                               LOG_MD(std::to_string((uint64_t)newQE->lastSequence())), time);
+                    logVerbose("Results unchanged at seq %" LOG_FMT_U64 " (%.3fms)", LOG_MD(newQE->lastSequence()),
+                               time);
                     return;  // no delegate call
                 }
-                logInfo("Results changed at seq %s (%.3fms)", LOG_MD(std::to_string((uint64_t)newQE->lastSequence())),
-                        time);
+                logInfo("Results changed at seq %" LOG_FMT_U64 " (%.3fms)", LOG_MD(newQE->lastSequence()), time);
                 _currentEnumerator = newQE;
             }
             _currentError = error;

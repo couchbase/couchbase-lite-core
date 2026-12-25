@@ -182,8 +182,8 @@ namespace litecore::repl {
         if ( code == 0 ) {
             // Do not log "unknown error" for (BLIP, 404) as we know of that error
             if ( !(err.domain == "BLIP"_sl && err.code == 404) )
-                LogWarn(SyncLog, "Received unknown error {'%.*s' %d \"%s\"} from server", SPLAT(err.domain), err.code,
-                        LOG_UD(err.message));
+                LogWarn(SyncLog, "Received unknown error {'%.*s' %d \"%" LOG_FMT_DOTS "\"} from server",
+                        SPLAT(err.domain), err.code, LOG_UD(SPLAT(err.message)));
             code = kC4ErrorRemoteError;
         }
         return C4Error::make(domain, code, err.message);
@@ -191,7 +191,8 @@ namespace litecore::repl {
 
     void Worker::gotError(const MessageIn* msg) {
         auto err = msg->getError();
-        logError("Got error response: %.*s %d '%s'", SPLAT(err.domain), err.code, LOG_UD(err.message));
+        logError("Got error response: %.*s %d '%" LOG_FMT_DOTS "'", SPLAT(err.domain), err.code,
+                 LOG_UD(SPLAT(err.message)));
         onError(blipToC4Error(err));
     }
 

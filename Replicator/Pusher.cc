@@ -48,8 +48,8 @@ namespace litecore::repl {
     // Begins active push, starting from the next sequence after sinceSequence
     void Pusher::_start() {
         auto sinceSequence = _checkpointer.localMinSequence();
-        logInfo("Starting %spush from local seq #%s", (_continuous ? "continuous " : ""),
-                LOG_MD(std::to_string((uint64_t)sinceSequence + 1)));
+        logInfo("Starting %spush from local seq #%" LOG_FMT_U64, (_continuous ? "continuous " : ""),
+                LOG_MD(sinceSequence + 1));
         _started = true;
         startSending(sinceSequence);
     }
@@ -73,12 +73,11 @@ namespace litecore::repl {
         _continuous = req->boolProperty("continuous"_sl);
         _changesFeed.setContinuous(_continuous);
         _changesFeed.setSkipDeletedDocs(req->boolProperty("activeOnly"_sl));
-        logInfo("Peer is pulling %schanges from seq #%s", (_continuous ? "continuous " : ""),
-                LOG_MD(std::to_string((uint64_t)since)));
+        logInfo("Peer is pulling %schanges from seq #%" LOG_FMT_U64, (_continuous ? "continuous " : ""), LOG_MD(since));
 
         auto filter = req->property("filter"_sl);
         if ( filter ) {
-            logInfo("Peer requested filter '%s'", LOG_MD(filter));
+            logInfo("Peer requested filter '%" LOG_FMT_DOTS "'", LOG_MD(SPLAT(filter)));
             req->respondWithError({"LiteCore"_sl, kC4ErrorUnsupported, "Filtering not supported"_sl});
             return;
         }
@@ -126,8 +125,9 @@ namespace litecore::repl {
                 ++iChange;
             } else {
                 // This doc already has a revision being sent; wait till that one is done
-                logInfo("Holding off on change '%s' %s till earlier rev %s is done", LOG_UD(rev->docID),
-                        LOG_MD(rev->revID), LOG_MD(iDoc->second->revID));
+                logInfo("Holding off on change '%" LOG_FMT_DOTS "' %" LOG_FMT_DOTS " till earlier rev %" LOG_FMT_DOTS
+                        " is done",
+                        LOG_UD(SPLAT(rev->docID)), LOG_MD(SPLAT(rev->revID)), LOG_MD(SPLAT(iDoc->second->revID)));
                 auto& nextRev = iDoc->second->nextRev;
                 if ( nextRev && !passive() ) revToSendIsObsolete(*nextRev, nullptr);
                 nextRev = std::move(rev);
@@ -138,23 +138,23 @@ namespace litecore::repl {
         _lastSequenceRead = max(_lastSequenceRead, changes.lastSequence);
 
         if ( changes.revs.empty() ) {
-            logInfo("Found 0 changes up to #%s", LOG_MD(std::to_string((uint64_t)changes.lastSequence)));
+            logInfo("Found 0 changes up to #%" LOG_FMT_U64, LOG_MD(changes.lastSequence));
         } else {
             uint64_t bodySize = 0;
             for ( auto& change : changes.revs ) bodySize += change->bodySize;
             addProgress({0, bodySize});
 
-            logInfo("Read %zu local changes up to #%s: sending '%-s' with sequences #%s - #%s", changes.revs.size(),
-                    LOG_MD(std::to_string((uint64_t)changes.lastSequence)),
-                    (_proposeChanges ? "proposeChanges" : "changes"),
-                    LOG_MD(std::to_string((uint64_t)changes.revs.front()->sequence)),
-                    LOG_MD(std::to_string((uint64_t)changes.revs.back()->sequence)));
+            logInfo("Read %zu local changes up to #%" LOG_FMT_U64 ": sending '%-s' with sequences #%" LOG_FMT_U64
+                    " - #%" LOG_FMT_U64,
+                    changes.revs.size(), LOG_MD(changes.lastSequence), (_proposeChanges ? "proposeChanges" : "changes"),
+                    LOG_MD(changes.revs.front()->sequence), LOG_MD(changes.revs.back()->sequence));
 #if DEBUG
             if ( willLog(LogLevel::Debug) ) {
                 for ( auto& change : changes.revs )
-                    logDebug("    - %s: '%s' #%s (remote #%s)",
-                             LOG_MD(std::to_string(static_cast<uint64_t>(change->sequence))), LOG_UD(change->docID),
-                             LOG_MD(change->revID), LOG_MD(change->remoteAncestorRevID));
+                    logDebug("    - %" LOG_FMT_U64 ": '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (remote #%" LOG_FMT_DOTS
+                             ")",
+                             LOG_MD(change->sequence), LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)),
+                             LOG_MD(SPLAT(change->remoteAncestorRevID)));
             }
 #endif
         }
@@ -166,7 +166,7 @@ namespace litecore::repl {
         if ( !changes.askAgain ) {
             // ChangesFeed says there are not currently any more changes, i.e. we've caught up.
             if ( !_caughtUp ) {
-                logInfo("Caught up, at lastSequence #%s", LOG_MD(std::to_string((uint64_t)changes.lastSequence)));
+                logInfo("Caught up, at lastSequence #%" LOG_FMT_U64, LOG_MD(changes.lastSequence));
                 _caughtUp = true;
                 if ( _continuous ) _continuousCaughtUp = false;
                 if ( changeCount > 0 && passive() ) {
@@ -258,8 +258,8 @@ namespace litecore::repl {
     void Pusher::handleChangesResponse(RevToSendList& changes, MessageIn* reply, bool proposedChanges) {
         // Got reply to the "changes" or "proposeChanges":
         if ( !changes.empty() ) {
-            logInfo("Got response for %zu local changes (sequences from %s)", changes.size(),
-                    LOG_MD(std::to_string((uint64_t)changes.front()->sequence)));
+            logInfo("Got response for %zu local changes (sequences from %" LOG_FMT_U64 ")", changes.size(),
+                    LOG_MD(changes.front()->sequence));
         }
         decrement(_changeListsInFlight);
         _changesFeed.setFindForeignAncestors(getForeignAncestors());
@@ -317,8 +317,9 @@ namespace litecore::repl {
             bool queued               = proposedChanges ? handleProposedChangeResponse(change, *iResponse)
                                                         : handleChangeResponse(change, *iResponse);
             if ( queued ) {
-                logVerbose("Queueing rev '%s' #%s (seq #%s) [%zu queued]", LOG_UD(change->docID), LOG_MD(change->revID),
-                           LOG_MD(std::to_string((uint64_t)change->sequence)), _revQueue.size());
+                logVerbose("Queueing rev '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (seq #%" LOG_FMT_U64 ") [%zu queued]",
+                           LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)), LOG_MD(change->sequence),
+                           _revQueue.size());
             }
             if ( iResponse ) ++iResponse;
         }
@@ -366,12 +367,13 @@ namespace litecore::repl {
         } else if ( status == 409 ) {
             // 409 means a push conflict
             if ( _proposeChanges ) {
-                logInfo("Proposed rev '%s' #%s (ancestor %s) conflicts with server revision (%s)",
-                        LOG_UD(change->docID), LOG_MD(change->revID), LOG_MD(change->remoteAncestorRevID),
-                        LOG_MD(serverRevID));
+                logInfo("Proposed rev '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (ancestor %" LOG_FMT_DOTS
+                        ") conflicts with server revision (%" LOG_FMT_DOTS ")",
+                        LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)),
+                        LOG_MD(SPLAT(change->remoteAncestorRevID)), LOG_MD(SPLAT(serverRevID)));
             } else {
-                logInfo("Rev '%s' #%s conflicts with newer server revision", LOG_UD(change->docID),
-                        LOG_MD(change->revID));
+                logInfo("Rev '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " conflicts with newer server revision",
+                        LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)));
             }
 
             if ( shouldRetryConflictWithNewerAncestor(change, serverRevID) ) {
@@ -391,10 +393,13 @@ namespace litecore::repl {
         } else {
             // Other error:
             if ( _proposeChanges ) {
-                logError("Proposed rev '%s' #%s (ancestor %s) rejected with status %d", LOG_UD(change->docID),
-                         LOG_MD(change->revID), LOG_MD(change->remoteAncestorRevID), status);
+                logError("Proposed rev '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (ancestor %" LOG_FMT_DOTS
+                         ") rejected with status %d",
+                         LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)),
+                         LOG_MD(SPLAT(change->remoteAncestorRevID)), status);
             } else {
-                logError("Rev '%s' #%s rejected with status %d", LOG_UD(change->docID), LOG_MD(change->revID), status);
+                logError("Rev '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " rejected with status %d",
+                         LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)), status);
             }
             auto err = C4Error::make(WebSocketDomain, status, "rejected by server"_sl);
             finishedDocumentWithError(change, err, !completed);
@@ -418,8 +423,10 @@ namespace litecore::repl {
                     // Remote ancestor received in proposeChanges response, so try with
                     // this one instead
                     if ( doc->currentRevDescendsFrom(receivedRevID) ) {
-                        logInfo("Remote reported different rev of '%s' (mine: %s theirs: %s); retrying push",
-                                LOG_UD(rev->docID), LOG_MD(rev->remoteAncestorRevID), LOG_MD(receivedRevID));
+                        logInfo("Remote reported different rev of '%" LOG_FMT_DOTS "' (mine: %" LOG_FMT_DOTS
+                                " theirs: %" LOG_FMT_DOTS "); retrying push",
+                                LOG_UD(SPLAT(rev->docID)), LOG_MD(SPLAT(rev->remoteAncestorRevID)),
+                                LOG_MD(SPLAT(receivedRevID)));
                         rev->remoteAncestorRevID = receivedRevID;
                         return true;
                     }
@@ -436,15 +443,16 @@ namespace litecore::repl {
                     // Remote ancestor has changed, so retry if it's not a conflict:
                     doc->selectRevision(foreignAncestor, false);
                     if ( !(doc->selectedRev().flags & kRevIsConflict) ) {
-                        logInfo("I see the remote rev of '%s' is now #%s; retrying push", LOG_UD(rev->docID),
-                                LOG_MD(foreignAncestor));
+                        logInfo("I see the remote rev of '%" LOG_FMT_DOTS "' is now #%" LOG_FMT_DOTS "; retrying push",
+                                LOG_UD(SPLAT(rev->docID)), LOG_MD(SPLAT(foreignAncestor)));
                         rev->remoteAncestorRevID = foreignAncestor;
                         return true;
                     }
                 } else {
                     // No change to remote ancestor, but try again later if it changes.
                     // (if an earlier rev of the doc was in this state, overwrite it & mark its seq complete.)
-                    logInfo("Will try again if remote rev of '%s' is updated", LOG_UD(rev->docID));
+                    logInfo("Will try again if remote rev of '%" LOG_FMT_DOTS "' is updated",
+                            LOG_UD(SPLAT(rev->docID)));
                     if ( auto i = _conflictsIMightRetry.find(rev->docID); i != _conflictsIMightRetry.end() ) {
                         if ( i->second->sequence < rev->sequence ) {
                             revToSendIsObsolete(*i->second);
@@ -477,18 +485,21 @@ namespace litecore::repl {
             Retained<C4Document> doc  = coll->getDocumentBySequence(rev->sequence);
             if ( !doc || !C4Document::equalRevIDs(doc->revID(), rev->revID) ) {
                 // Local document has changed, so stop working on this revision:
-                logVerbose("Notified that remote rev of '%s' of '%s.%s' is now #%s, "
+                logVerbose("Notified that remote rev of '%" LOG_FMT_DOTS "' of '%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS
+                           "' is now #%" LOG_FMT_DOTS ", "
                            "but local doc has changed",
-                           LOG_UD(docID), LOG_MD(collectionSpec().scope), LOG_MD(collectionSpec().name),
-                           LOG_MD(foreignAncestor));
+                           LOG_UD(SPLAT(docID)), LOG_MD(SPLAT(collectionSpec().scope)),
+                           LOG_MD(SPLAT(collectionSpec().name)), LOG_MD(SPLAT(foreignAncestor)));
                 revToSendIsObsolete(*rev, nullptr);
             } else if ( doc->selectRevision(foreignAncestor, false) && !(doc->selectedRev().flags & kRevIsConflict) ) {
                 // The remote rev is an ancestor of my revision, so retry it:
                 doc->selectCurrentRevision();
-                logInfo("Notified that remote rev of '%s' of '%s.%s' is now #%s; "
-                        "retrying push of #%s",
-                        LOG_UD(docID), LOG_MD(collectionSpec().scope), LOG_MD(collectionSpec().name),
-                        LOG_MD(foreignAncestor), LOG_MD(doc->revID()));
+                logInfo("Notified that remote rev of '%" LOG_FMT_DOTS "' of '%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS
+                        "' is now #%" LOG_FMT_DOTS "; "
+                        "retrying push of #%" LOG_FMT_DOTS,
+                        LOG_UD(SPLAT(docID)), LOG_MD(SPLAT(collectionSpec().scope)),
+                        LOG_MD(SPLAT(collectionSpec().name)), LOG_MD(SPLAT(foreignAncestor)),
+                        LOG_MD(SPLAT(doc->revID())));
                 rev->remoteAncestorRevID = foreignAncestor;
                 gotOutOfOrderChange(rev);
             } else {
@@ -502,9 +513,10 @@ namespace litecore::repl {
     // Called when DBWorker was holding up a revision until an ancestor revision finished.
     void Pusher::gotOutOfOrderChange(RevToSend* change) {
         if ( !connected() ) return;
-        logInfo("Read delayed local change '%s' #%s (remote #%s): sending '%-s' with sequence #%s",
-                LOG_UD(change->docID), LOG_MD(change->revID), LOG_MD(change->remoteAncestorRevID),
-                (_proposeChanges ? "proposeChanges" : "changes"), LOG_MD(std::to_string((uint64_t)change->sequence)));
+        logInfo("Read delayed local change '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (remote #%" LOG_FMT_DOTS
+                "): sending '%-s' with sequence #%" LOG_FMT_U64,
+                LOG_UD(SPLAT(change->docID)), LOG_MD(SPLAT(change->revID)), LOG_MD(SPLAT(change->remoteAncestorRevID)),
+                (_proposeChanges ? "proposeChanges" : "changes"), LOG_MD(change->sequence));
         _pushingDocs.insert({change->docID, change});
         if ( !passive() ) _checkpointer.addPendingSequence(change->sequence);
         addProgress({0, change->bodySize});

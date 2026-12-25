@@ -69,7 +69,7 @@ namespace litecore::repl {
         Doc root;
         if ( json ) {
             root = Doc::fromJSON(json, nullptr);
-            if ( !root ) LogError(SyncLog, "Unparseable checkpoint: %s", LOG_UD(json));
+            if ( !root ) LogError(SyncLog, "Unparseable checkpoint: %" LOG_FMT_DOTS, LOG_UD(SPLAT(json)));
         }
         readDict(root);
     }

@@ -63,7 +63,7 @@ namespace litecore {
         SQLiteQuery(SQLiteDataFile& dataFile, slice queryStr, QueryLanguage language, SQLiteKeyStore* defaultKeyStore)
             : Query(dataFile, queryStr, language) {
             static constexpr const char* kLanguageName[] = {"JSON", "N1QL"};
-            logInfo("Compiling %s query: %s", kLanguageName[(int)language], LOG_UD(queryStr));
+            logInfo("Compiling %s query: %" LOG_FMT_DOTS, kLanguageName[(int)language], LOG_UD(SPLAT(queryStr)));
 
             switch ( language ) {
                 case QueryLanguage::kJSON:
@@ -82,7 +82,7 @@ namespace litecore {
                                         stringprintf("%s", "N1QL error: missing the FROM clause"));
                         }
                         _json = ((MutableDict*)result)->toJSON(true);
-                        logVerbose("N1QL query translated to: %s", LOG_UD(_json));
+                        logVerbose("N1QL query translated to: %" LOG_FMT_DOTS, LOG_UD(SPLAT(_json)));
                         break;
                     }
             }
@@ -261,7 +261,7 @@ namespace litecore {
             }
             if ( willLog(LogLevel::Verbose) ) {
                 alloc_slice json = _iter->asArray()->toJSON();
-                logVerbose("--> %s", LOG_UD(json));
+                logVerbose("--> %" LOG_FMT_DOTS, LOG_UD(SPLAT(json)));
             }
             return true;
         }

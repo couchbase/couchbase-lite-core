@@ -428,7 +428,7 @@ namespace litecore::websocket {
                 return;
             case SOCKET_OPENED:
                 currState = SOCKET_OPENED;
-                logInfo("Requesting close with status=%d, message='%s'", status, LOG_UD(message));
+                logInfo("Requesting close with status=%d, message='%" LOG_FMT_DOTS "'", status, LOG_UD(SPLAT(message)));
                 if ( _framing ) {
                     alloc_slice closeMsg;
                     {
@@ -483,8 +483,8 @@ namespace litecore::websocket {
             // Peer is initiating a close. Save its message and echo it:
             if ( willLog() ) {
                 auto close = ClientProtocol::parseClosePayload((std::byte*)message.buf, message.size);
-                logInfo("Client is requesting close (%d '%s'); echoing it", close.code,
-                        LOG_UD(fleece::slice(close.message, close.length)));
+                logInfo("Client is requesting close (%d '%" LOG_FMT_DOTS "'); echoing it", close.code,
+                        LOG_UD((int)close.length, (char*)close.message));
             }
             _closeSent    = true;
             _closeMessage = message;
@@ -531,7 +531,8 @@ namespace litecore::websocket {
             if ( cstatus.message.empty() ) {
                 logError("%s (reason=%-s %d)", msg, cstatus.reasonName(), cstatus.code);
             } else {
-                logError("%s (reason=%-s %d) %s", msg, cstatus.reasonName(), cstatus.code, LOG_UD(cstatus.message));
+                logError("%s (reason=%-s %d) %" LOG_FMT_DOTS, msg, cstatus.reasonName(), cstatus.code,
+                         LOG_UD(SPLAT(cstatus.message)));
             }
         };
 

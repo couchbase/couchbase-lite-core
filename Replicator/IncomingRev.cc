@@ -69,18 +69,21 @@ namespace litecore::repl {
         _peerError = (int)_revMessage->intProperty("error"_sl);
         if ( _peerError ) {
             // The sender had a last-minute failure getting the promised revision. Give up.
-            warn("Peer was unable to send '%s'/%s: error %d", LOG_UD(_rev->docID), LOG_MD(_rev->revID), _peerError);
+            warn("Peer was unable to send '%" LOG_FMT_DOTS "'/%" LOG_FMT_DOTS ": error %d", LOG_UD(SPLAT(_rev->docID)),
+                 LOG_MD(SPLAT(_rev->revID)), _peerError);
             finish();
             return;
         }
 
         // Validate the docID, revID, and sequence:
         if ( const auto replacedRev = _revMessage->property("replacedRev"); replacedRev ) {
-            logVerbose("Received revision '%s' #%s (seq '%s') (replaced rev #%s)", LOG_UD(_rev->docID),
-                       LOG_MD(_rev->revID), LOG_MD(sequenceStr), LOG_MD(replacedRev));
+            logVerbose("Received revision '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (seq '%" LOG_FMT_DOTS
+                       "') (replaced rev #%" LOG_FMT_DOTS ")",
+                       LOG_UD(SPLAT(_rev->docID)), LOG_MD(SPLAT(_rev->revID)), LOG_MD(SPLAT(sequenceStr)),
+                       LOG_MD(SPLAT(replacedRev)));
         } else {
-            logVerbose("Received revision '%s' #%s (seq '%s')", LOG_UD(_rev->docID), LOG_MD(_rev->revID),
-                       LOG_MD(sequenceStr));
+            logVerbose("Received revision '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " (seq '%" LOG_FMT_DOTS "')",
+                       LOG_UD(SPLAT(_rev->docID)), LOG_MD(SPLAT(_rev->revID)), LOG_MD(SPLAT(sequenceStr)));
         }
         if ( _rev->docID.size == 0 ) {
             failWithError(WebSocketDomain, 400, "received invalid docID ''"_sl);
@@ -94,7 +97,8 @@ namespace litecore::repl {
             case RevIDType::Tree:
                 valid = true;
                 if ( !_rev->historyBuf && C4Document::getRevIDGeneration(_rev->revID) > 1 )
-                    warn("Server sent no history with '%s' #%s", LOG_UD(_rev->docID), LOG_MD(_rev->revID));
+                    warn("Server sent no history with '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS, LOG_UD(SPLAT(_rev->docID)),
+                         LOG_MD(SPLAT(_rev->revID)));
                 break;
             case RevIDType::Version:
                 // Incoming version IDs must be in absolute form (no '*')
@@ -102,7 +106,8 @@ namespace litecore::repl {
                 break;
         }
         if ( !valid ) {
-            warn("Invalid version ID in 'rev': '%s' #%s", LOG_UD(_rev->docID), LOG_MD(_rev->revID));
+            warn("Invalid version ID in 'rev': '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS, LOG_UD(SPLAT(_rev->docID)),
+                 LOG_MD(SPLAT(_rev->revID)));
             failWithError(WebSocketDomain, 400, "received invalid version ID"_sl);
             return;
         }
@@ -221,7 +226,8 @@ namespace litecore::repl {
             // It's a delta, but we need the entire document body now because either it has to be
             // passed to the validation function, it may contain new blobs to download, or it may
             // have properties to decrypt.
-            logVerbose("Need to apply delta immediately for '%s' #%s ...", LOG_UD(_rev->docID), LOG_MD(_rev->revID));
+            logVerbose("Need to apply delta immediately for '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " ...",
+                       LOG_UD(SPLAT(_rev->docID)), LOG_MD(SPLAT(_rev->revID)));
             try {
                 fleeceDoc = _db->applyDelta(collectionSpec(), _rev->docID, _rev->deltaSrcRevID, jsonBody);
                 if ( !fleeceDoc ) {
@@ -258,8 +264,9 @@ namespace litecore::repl {
         // SG sends a fake revision with a "_removed":true property, to indicate that the doc is
         // no longer accessible (not in any channel the client has access to.)
         if ( root["_removed"_sl].asBool() ) {
-            logInfo("Receiving removed rev \"%s.%s.%s/%s\"", LOG_MD(_rev->collectionSpec.scope),
-                    LOG_MD(_rev->collectionSpec.name), LOG_UD(_rev->docID), LOG_MD(_rev->revID));
+            logInfo("Receiving removed rev \"%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS "/%" LOG_FMT_DOTS "\"",
+                    LOG_MD(SPLAT(_rev->collectionSpec.scope)), LOG_MD(SPLAT(_rev->collectionSpec.name)),
+                    LOG_UD(SPLAT(_rev->docID)), LOG_MD(SPLAT(_rev->revID)));
             _rev->flags |= kRevPurged;
             if ( !_options->enableAutoPurge() ) {
                 finish();

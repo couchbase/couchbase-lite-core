@@ -485,8 +485,8 @@ namespace litecore { namespace crypto {
     void Cert::save(const std::string &persistentID, bool entireChain) {
         @autoreleasepool {
             auto name = subjectName();
-            LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%s'",
-                LOG_MD(persistentID), LOG_UD(name));
+            LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%" LOG_FMT_DOTS "'",
+                LOG_MD(persistentID), LOG_UD(SPLAT(name)));
             
             NSString* label = [NSString stringWithCString: persistentID.c_str() encoding: NSUTF8StringEncoding];
             CFTypeRef ref = findInKeychain(@{
@@ -519,8 +519,8 @@ namespace litecore { namespace crypto {
                 
                 if (status == errSecDuplicateItem && cert != this) {
                     // Ignore duplicates as it might be referenced by the other certificates
-                    LogTo(TLSLogDomain, "Ignore adding the certificate to the Keychain for '%s' as duplicated",
-                        LOG_UD(cert->subjectName()));
+                    LogTo(TLSLogDomain, "Ignore adding the certificate to the Keychain for '%" LOG_FMT_DOTS "' as duplicated",
+                        LOG_UD(SPLAT(cert->subjectName())));
                     continue;
                 } else {
                     checkOSStatus(status, "SecItemAdd", "Couldn't add a certificate to the Keychain");

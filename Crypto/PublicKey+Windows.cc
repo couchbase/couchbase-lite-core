@@ -376,8 +376,8 @@ namespace litecore::crypto {
 
     void Cert::save(const string& persistentID, bool entireChain) {
         auto name = subjectName();
-        LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%s'",
-              LOG_MD(persistentID), LOG_UD(name));
+        LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%" LOG_FMT_DOTS "'",
+              LOG_MD(persistentID), LOG_UD(SPLAT(name)));
 
         auto* const store = getSystemStore();
         DEFER { CertCloseStore(store, 0); };

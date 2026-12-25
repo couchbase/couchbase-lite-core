@@ -685,13 +685,13 @@ namespace litecore::blip {
     }
 
     void Connection::close(CloseCode closeCode, slice errorMessage) {
-        logInfo("Closing with code %d, msg '%s'", closeCode, LOG_UD(errorMessage));
+        logInfo("Closing with code %d, msg '%" LOG_FMT_DOTS "'", closeCode, LOG_UD(SPLAT(errorMessage)));
         _state = kClosing;
         _io->close(closeCode, errorMessage);
     }
 
     void Connection::closed(const CloseStatus& status) {
-        logInfo("Closed with %-s %d: %s", status.reasonName(), status.code, LOG_UD(status.message));
+        logInfo("Closed with %-s %d: %" LOG_FMT_DOTS, status.reasonName(), status.code, LOG_UD(SPLAT(status.message)));
         _state       = status.isNormal() ? kClosed : kDisconnected;
         _closeStatus = status;
         delegateWeak()->invoke(&ConnectionDelegate::onClose, status, _state);

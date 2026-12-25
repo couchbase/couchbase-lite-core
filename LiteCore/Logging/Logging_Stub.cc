@@ -26,8 +26,10 @@ namespace litecore {
         va_end(args);
     }
 
-    // The tagging switch lives in the LiteCore library, and the C API has no getter for it,
-    // so values logged by code that uses this stub are not tagged.
-    std::string logTag(LogTag, fleece::slice value) { return std::string(value); }
+#ifdef COUCHBASE_ENTERPRISE
+    // The tagging switch lives in the LiteCore library, so read it through the C API. Values logged
+    // by code that uses this stub are then tagged exactly as the library tags its own.
+    LogTags enabledLogTags() noexcept { return LogTags(c4log_getTaggingFlags()); }
+#endif
 
 }  // namespace litecore

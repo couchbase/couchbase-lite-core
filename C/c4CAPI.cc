@@ -307,7 +307,8 @@ bool c4coll_purgeDoc(C4Collection* coll, C4String docID, C4Error* C4NULLABLE out
     try {
         if ( coll->purgeDocument(docID) ) {
             C4CollectionSpec spec = c4coll_getSpec(coll);
-            Log("Purge doc \"%s.%s.%s\"", LOG_MD(spec.scope), LOG_MD(spec.name), LOG_UD(docID));
+            Log("Purge doc \"%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS "\"", LOG_MD(SPLAT(spec.scope)),
+                LOG_MD(SPLAT(spec.name)), LOG_UD(SPLAT(docID)));
             return true;
         } else
             c4error_return(LiteCoreDomain, kC4ErrorNotFound, {}, outError);
@@ -341,7 +342,8 @@ C4Timestamp c4coll_nextDocExpiration(C4Collection* coll) noexcept {
 int64_t c4coll_purgeExpiredDocs(C4Collection* coll, C4Error* C4NULLABLE outError) noexcept {
     returnIfCollectionInvalid(coll, outError, 0);
     C4CollectionSpec spec = c4coll_getSpec(coll);
-    Log("Purge expired docs in collection \"%s.%s\"", LOG_MD(spec.scope), LOG_MD(spec.name));
+    Log("Purge expired docs in collection \"%" LOG_FMT_DOTS ".%" LOG_FMT_DOTS "\"", LOG_MD(SPLAT(spec.scope)),
+        LOG_MD(SPLAT(spec.name)));
     return tryCatch<int64_t>(outError, [=] { return coll->purgeExpiredDocs(); });
 }
 

@@ -314,7 +314,7 @@ namespace litecore {
         DebugAssert(key.size > 0);
         DebugAssert(!_capabilities.sequences);
         if ( db().willLog(LogLevel::Verbose) && name() != "default" )
-            db()._logVerbose("KeyStore(%s) set '%s'", LOG_MD(name()), LOG_UD(key));
+            db()._logVerbose("KeyStore(%s) set '%" LOG_FMT_DOTS "'", LOG_MD(name()), LOG_UD(SPLAT(key)));
 
         enum { KeyParam = 1, VersionParam, BodyParam };
 
@@ -402,7 +402,7 @@ namespace litecore {
             stmt->bind(SequenceParam, (long long)seq);
 
             if ( db().willLog(LogLevel::Verbose) && name() != "default" )
-                db()._logVerbose("KeyStore(%s) %s %s", LOG_MD(name()), opName, LOG_UD(rec.key));
+                db()._logVerbose("KeyStore(%s) %s %" LOG_FMT_DOTS, LOG_MD(name()), opName, LOG_UD(SPLAT(rec.key)));
 
             UsingStatement u(*stmt);
             int            status;
@@ -444,8 +444,8 @@ namespace litecore {
     bool SQLiteKeyStore::del(slice key, ExclusiveTransaction&, sequence_t seq, std::optional<uint64_t> subseq) {
         Assert(key);
         SQLite::Statement* stmt;
-        db()._logVerbose("SQLiteKeyStore(%s) del key '%s' seq %s", LOG_MD(_name), LOG_UD(key),
-                         LOG_MD(std::to_string((uint64_t)seq)));
+        db()._logVerbose("SQLiteKeyStore(%s) del key '%" LOG_FMT_DOTS "' seq %" LOG_FMT_U64, LOG_MD(_name),
+                         LOG_UD(SPLAT(key)), LOG_MD(seq));
         if ( seq != 0_seq ) {
             if ( subseq ) {
                 stmt = &compileCached("DELETE FROM kv_@ WHERE key=? AND sequence=?"
@@ -576,8 +576,8 @@ namespace litecore {
         stmt.bindNoCopy(2, (const char*)key.buf, (int)key.size);
         bool ok = stmt.exec() > 0;
         if ( ok )
-            db()._logVerbose("SQLiteKeyStore(%s) set expiration of '%s' to %" PRIu64, LOG_MD(_name), LOG_UD(key),
-                             (uint64_t)expTime);
+            db()._logVerbose("SQLiteKeyStore(%s) set expiration of '%" LOG_FMT_DOTS "' to %" PRIu64, LOG_MD(_name),
+                             LOG_UD(SPLAT(key)), (uint64_t)expTime);
         return ok;
     }
 

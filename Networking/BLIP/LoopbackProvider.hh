@@ -262,7 +262,8 @@ namespace litecore::websocket {
             void _closed(CloseStatus status) {  // NOLINT(performance-unnecessary-value-param)
                 if ( _state == State::closed ) return;
                 if ( _state >= State::connecting ) {
-                    logInfo("CLOSED with %-s %d: %s", status.reasonName(), status.code, LOG_UD(status.message));
+                    logInfo("CLOSED with %-s %d: %" LOG_FMT_DOTS, status.reasonName(), status.code,
+                            LOG_UD(fleece::narrow_cast<int>(status.message.size), (char*)status.message.buf));
                     _webSocket->delegateWeak()->invoke(&Delegate::onWebSocketClose, status);
                 } else {
                     logInfo("CLOSED");

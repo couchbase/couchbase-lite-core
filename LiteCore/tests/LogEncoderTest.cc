@@ -680,6 +680,12 @@ TEST_CASE("Log tagging switch", "[Log]") {
     c4log_setTagging(C4LogTagFlags(0xF8 | kC4LogTagMetaData));
     CHECK(enabledLogTags() == kLogTagMetadata);
 
+    // The getter returns what the setter set.
+    c4log_setTagging(kC4LogTagUserData | kC4LogTagMetaData);
+    CHECK(c4log_getTaggingFlags() == (kC4LogTagUserData | kC4LogTagMetaData));
+    c4log_setTagging(0);
+    CHECK(c4log_getTaggingFlags() == 0);
+
     // Internally, each class is switched separately.
     setEnabledLogTags(kAllLogTags);
     setLogTagsEnabled(kLogTagSystemData, false);
@@ -726,8 +732,63 @@ TEST_CASE("logTag", "[Log]") {
     CHECK(logTag(kLogTagUserData, slc) == "slice");
     CHECK(logTag(kLogTagUserData, nullslice).empty());
     CHECK(logTag(kLogTagUserData, "<ud>x</ud>") == "<ud>x</ud>");
-    CHECK(logTag(kLogTagUserData, withNul) == string("ab\0cd", 5));  // untagged: passed through
+    CHECK(logTag(kLogTagUserData, withNul) == "ab");  // untagged, it also ends at the NUL
     CHECK(strcmp(LOG_UD(withNul), "ab") == 0);
+}
+
+TEST_CASE("TaggedValue", "[Log]") {
+    DEFER { setEnabledLogTags(kDefaultLogTags); };
+    setEnabledLogTags(kLogTagUserData | kLogTagMetadata);
+
+    // Integers and sequences are written in decimal.
+    CHECK(strcmp(LOG_MD(42), "<md>42</md>") == 0);
+    CHECK(strcmp(LOG_MD(-7), "<md>-7</md>") == 0);
+    CHECK(strcmp(LOG_MD(uint16_t(4984)), "<md>4984</md>") == 0);
+    CHECK(strcmp(LOG_MD(uint8_t(200)), "<md>200</md>") == 0);  // a number, not a character
+    CHECK(strcmp(LOG_MD(UINT64_MAX), "<md>18446744073709551615</md>") == 0);
+    CHECK(strcmp(LOG_MD(INT64_MIN), "<md>-9223372036854775808</md>") == 0);
+    CHECK(strcmp(LOG_MD(C4SequenceNumber(1234)), "<md>1234</md>") == 0);
+    CHECK(strcmp(LOG_SD(99), "99") == 0);  // sd is off
+
+    // Every LOG_FMT specifier is "s" here, so the same format a Community Edition build prints as
+    // numbers prints the tagged strings.
+    CHECK(stringprintf("port %" LOG_FMT_D ", if %" LOG_FMT_U ", seq %" LOG_FMT_U64, LOG_MD(uint16_t(4984)), LOG_SD(7u),
+                       LOG_MD(C4SequenceNumber(1234)))
+          == "port <md>4984</md>, if 7, seq <md>1234</md>");
+
+    // A length and a pointer, from SPLAT, FMTSLICE or written out, are tagged as one slice.
+    slice docID("doc1");
+    CHECK(stringprintf("'%" LOG_FMT_DOTS "' '%" LOG_FMT_DOTS "' '%" LOG_FMT_DOTS "'", LOG_UD(SPLAT(docID)),
+                       LOG_SD(FMTSLICE(docID)), LOG_UD(3, (const char*)docID.buf))
+          == "'<ud>doc1</ud>' 'doc1' '<ud>doc</ud>'");
+
+    // A C string or std::string is copied only when it's tagged.
+    const char* cstr = "doc1";
+    string      str  = "doc2";
+    CHECK(strcmp(LOG_UD(cstr), "<ud>doc1</ud>") == 0);
+    CHECK(strcmp(LOG_UD(str), "<ud>doc2</ud>") == 0);
+    CHECK(LOG_SD(cstr) == cstr);
+    CHECK(LOG_SD(str) == str.c_str());
+    CHECK(strcmp(LOG_UD((const char*)nullptr), "<ud></ud>") == 0);
+    CHECK(strcmp(LOG_SD((const char*)nullptr), "") == 0);
+
+    // A value ends at its first NUL byte, as it would in a "%s" argument, so that the closing tag
+    // is never cut off.
+    slice  slcWithNul("ab\0cd", 5);
+    string strWithNul("ab\0cd", 5);
+    CHECK(strcmp(LOG_UD(slcWithNul), "<ud>ab</ud>") == 0);
+    CHECK(strcmp(LOG_UD(strWithNul), "<ud>ab</ud>") == 0);
+    CHECK(strcmp(LOG_SD(slcWithNul), "ab") == 0);     // sd is off: copied, ends at the NUL
+    CHECK(LOG_SD(strWithNul) == strWithNul.c_str());  // sd is off: passed through,
+    CHECK(strcmp(LOG_SD(strWithNul), "ab") == 0);     //   and read as "%s" reads it, like the slice
+
+    // A value that doesn't fit in the inline buffer goes to the heap, whole and with both tags.
+    for ( size_t len : {117, 118, 119, 126, 127, 128, 1000} ) {
+        INFO("len = " << len);
+        string value(len, 'x');
+        CHECK(string(LOG_UD(slice(value))) == "<ud>" + value + "</ud>");
+        CHECK(string(LOG_SD(slice(value))) == value);
+    }
 }
 
 TEST_CASE("Log tagging switch publishes prior writes", "[Log]") {
@@ -916,6 +977,35 @@ TEST_CASE("LogEncoder tags of each class", "[Log]") {
         logEachTagSet([&] { logger.log(nullptr, kAllClassesFormat, kAllClassesArgs); });
     }
     checkEachTagSet(dumpLog(out.str(), {}));
+}
+
+#else
+
+TEST_CASE("TaggedValue in CE", "[Log]") {
+    // Tagging is never on, so C strings and std::strings are passed through without a copy.
+    CHECK(c4log_getTaggingFlags() == 0);
+    const char* cstr = "doc1";
+    string      str  = "doc2";
+    CHECK(LOG_UD(cstr) == cstr);
+    CHECK(LOG_UD(str) == str.c_str());
+    CHECK(strcmp(LOG_UD(slice("abc")), "abc") == 0);
+    CHECK(logTag(kLogTagUserData, "doc1") == "doc1");
+
+    // Numbers are passed as they are, for the usual specifiers that the LOG_FMT macros give.
+    uint16_t port = 4984;
+    CHECK(LOG_SD(port) == 4984);
+    static_assert(std::is_same_v<decltype(LOG_SD(port)), uint16_t>);
+    static_assert(std::is_same_v<decltype(LOG_MD(-7)), int>);
+    CHECK(LOG_MD(C4SequenceNumber(1234)) == 1234);
+    static_assert(std::is_same_v<decltype(LOG_MD(C4SequenceNumber(1234))), uint64_t>);
+    CHECK(stringprintf("port %" LOG_FMT_D ", seq %" LOG_FMT_U64, LOG_SD(port), LOG_MD(C4SequenceNumber(1234)))
+          == "port 4984, seq 1234");
+
+    // A length and a pointer are passed as they are, for "%.*s".
+    slice docID("doc1");
+    CHECK(stringprintf("'%" LOG_FMT_DOTS "' '%" LOG_FMT_DOTS "'", LOG_UD(SPLAT(docID)),
+                       LOG_UD(3, (const char*)docID.buf))
+          == "'doc1' 'doc'");
 }
 
 #endif

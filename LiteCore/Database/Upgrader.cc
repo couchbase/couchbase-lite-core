@@ -104,11 +104,12 @@ namespace litecore {
                 slice   docID  = getColumnAsSlice(allDocs, 1);
 
                 if ( docID.hasPrefix("_"_sl) ) {
-                    Warn("Skipping doc '%s': Document ID starting with an underscore is not permitted.", LOG_UD(docID));
+                    Warn("Skipping doc '%" LOG_FMT_DOTS "': Document ID starting with an underscore is not permitted.",
+                         LOG_UD(SPLAT(docID)));
                     continue;
                 }
 
-                Log("Importing doc '%s'", LOG_UD(docID));
+                Log("Importing doc '%" LOG_FMT_DOTS "'", LOG_UD(SPLAT(docID)));
                 try {
                     auto defaultColl = _newDB->getDefaultCollection();
                     auto newDoc      = defaultColl->getDocument(docID, false, kDocGetAll);
@@ -243,7 +244,7 @@ namespace litecore {
                 slice revID = asSlice(localDocs.getColumn(1));
                 slice json  = asSlice(localDocs.getColumn(2));
 
-                Log("Importing local doc '%s'", LOG_UD(docID));
+                Log("Importing local doc '%" LOG_FMT_DOTS "'", LOG_UD(SPLAT(docID)));
                 Encoder enc;
                 JSONConverter converter(enc);
                 if (!converter.encodeJSON(json)) {

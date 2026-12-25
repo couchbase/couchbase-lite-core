@@ -386,8 +386,9 @@ namespace litecore {
             if ( !fldoc ) return false;
             newRev.properties = fldoc.asDict();
 
-            keyStore().dataFile()._logVerbose("putNewRevision '%s' %s ; currently %s", LOG_UD(_docID),
-                                              LOG_MD(newVers.asASCII()), LOG_MD(_currentVersionVector().asASCII()));
+            keyStore().dataFile()._logVerbose("putNewRevision '%" LOG_FMT_DOTS "' %s ; currently %s",
+                                              LOG_UD(SPLAT(_docID)), LOG_MD(newVers.asASCII()),
+                                              LOG_MD(_currentVersionVector().asASCII()));
 
             // Store in VectorRecord, and update C4Document properties:
             _doc.setCurrentRevision(newRev);
@@ -678,8 +679,9 @@ namespace litecore {
                     string local  = winningVersion.revID.longString();
                     string remote = losingVersion.revID.longString();
                     if ( !localWon ) std::swap(local, remote);
-                    LogTo(DBLog, "Resolved conflict in '%s' between #%s and #%s -> #%s", LOG_UD(_docID), LOG_MD(local),
-                          LOG_MD(remote), LOG_MD(mergedRev.revID.expanded().asString()));
+                    LogTo(DBLog, "Resolved conflict in '%" LOG_FMT_DOTS "' between #%s and #%s -> #%s",
+                          LOG_UD(SPLAT(_docID)), LOG_MD(local), LOG_MD(remote),
+                          LOG_MD(mergedRev.revID.expanded().asString()));
                 }
             }
 
@@ -714,9 +716,10 @@ namespace litecore {
                     if ( _doc.sequence() > _sequence ) _sequence = _selected.sequence = _doc.sequence();
                     if ( db->dataFile()->willLog(LogLevel::Verbose) ) {
                         alloc_slice revID = _doc.revID().expanded();
-                        db->dataFile()->_logVerbose("%-s '%s' rev #%s as seq %s",
-                                                    ((_flags & kRevDeleted) ? "Deleted" : "Saved"), LOG_UD(_docID),
-                                                    LOG_MD(revID), LOG_MD(std::to_string((uint64_t)_sequence)));
+                        db->dataFile()->_logVerbose("%-s '%" LOG_FMT_DOTS "' rev #%" LOG_FMT_DOTS
+                                                    " as seq %" LOG_FMT_U64,
+                                                    ((_flags & kRevDeleted) ? "Deleted" : "Saved"),
+                                                    LOG_UD(SPLAT(_docID)), LOG_MD(SPLAT(revID)), LOG_MD(_sequence));
                     }
                     asInternal(collection())->documentSaved(this);
                     return true;
