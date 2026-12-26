@@ -69,7 +69,7 @@ namespace litecore::repl {
         Doc root;
         if ( json ) {
             root = Doc::fromJSON(json, nullptr);
-            if ( !root ) LogError(SyncLog, "Unparseable checkpoint: %.*s", SPLAT(json));
+            if ( !root ) LogError(SyncLog, "Unparseable checkpoint: %" LOG_FMT_DOTS, LOG_UD(SPLAT(json)));
         }
         readDict(root);
     }
@@ -106,14 +106,14 @@ namespace litecore::repl {
 
         if ( _completed != remoteSequences._completed ) {
             LogTo(SyncLog, "Local sequence mismatch: I had completed: %s, remote had %s.",
-                  _completed.to_string().c_str(), remoteSequences._completed.to_string().c_str());
+                  LOG_MD(_completed.to_string()), LOG_MD(remoteSequences._completed.to_string()));
             LogTo(SyncLog, "Rolling back to a failsafe, some redundant changes may be proposed...");
             _completed = SequenceSet::intersection(_completed, remoteSequences._completed);
             match      = false;
         }
         if ( _remote && _remote != remoteSequences._remote ) {
-            LogTo(SyncLog, "Remote sequence mismatch: I had '%s', remote had '%s'", _remote.toJSONString().c_str(),
-                  remoteSequences._remote.toJSONString().c_str());
+            LogTo(SyncLog, "Remote sequence mismatch: I had '%s', remote had '%s'", LOG_MD(_remote.toJSONString()),
+                  LOG_MD(remoteSequences._remote.toJSONString()));
 
             ParsedSequenceID localParsed, remoteParsed;
             bool             localParseable  = _remote.toParsedSequenceID(localParsed);
@@ -131,8 +131,8 @@ namespace litecore::repl {
             } else {
                 Warn("Unparseable remote sequence: locally-saved remote seq '%s' is %s, "
                      "server-side remote seq '%s' is %s. Resetting replication.",
-                     _remote.toJSONString().c_str(), localParseable ? "parseable" : "UNPARSEABLE",
-                     remoteSequences._remote.toJSONString().c_str(), remoteParseable ? "parseable" : "UNPARSEABLE");
+                     LOG_MD(_remote.toJSONString()), localParseable ? "parseable" : "UNPARSEABLE",
+                     LOG_MD(remoteSequences._remote.toJSONString()), remoteParseable ? "parseable" : "UNPARSEABLE");
                 _remote = {};
                 match   = false;
             }

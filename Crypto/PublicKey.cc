@@ -151,7 +151,7 @@ namespace litecore::crypto {
                 *p -= keyData.size;
                 return int(keyData.size);
             } catch ( const std::exception& x ) {
-                LogWarn(TLSLogDomain, "Unable to get data of public key: %s", x.what());
+                LogWarn(TLSLogDomain, "Unable to get data of public key: %s", LOG_UD(x.what()));
                 return MBEDTLS_ERR_PK_FILE_IO_ERROR;
             }
         };

@@ -26,11 +26,11 @@ namespace litecore {
     // By-key constructor
     RecordEnumerator::RecordEnumerator(KeyStore& store, Options const& options) : _store(&store) {
         if ( options.minSequence != 0_seq ) {
-            LogVerbose(QueryLog, "RecordEnumerator %p: (%s, #%llu..., %d%d%d %d)", this, store.name().c_str(),
-                       (unsigned long long)options.minSequence, options.includeDeleted, options.onlyConflicts,
+            LogVerbose(QueryLog, "RecordEnumerator %p: (%s, #%" LOG_FMT_U64 "..., %d%d%d %d)", this,
+                       LOG_MD(store.name()), LOG_MD(options.minSequence), options.includeDeleted, options.onlyConflicts,
                        options.onlyBlobs, options.sortOption);
         } else {
-            LogVerbose(QueryLog, "RecordEnumerator %p: (%s, %d%d%d %d)", this, store.name().c_str(),
+            LogVerbose(QueryLog, "RecordEnumerator %p: (%s, %d%d%d %d)", this, LOG_MD(store.name()),
                        options.includeDeleted, options.onlyConflicts, options.onlyBlobs, options.sortOption);
         }
         _impl.reset(_store->newEnumeratorImpl(options));
@@ -53,7 +53,7 @@ namespace litecore {
                 close();
                 return false;
             }
-            LogDebug(QueryLog, "RecordEnumerator %p  --> '%.*s'", this, SPLAT(_record.key()));
+            LogDebug(QueryLog, "RecordEnumerator %p  --> '%" LOG_FMT_DOTS "'", this, LOG_UD(SPLAT(_record.key())));
             return true;
         }
     }

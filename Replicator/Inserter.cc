@@ -61,8 +61,9 @@ namespace litecore::repl {
                     _db->echoCanceler.addRev(collectionIndex(), rev->docID, rev->revID);
                 } else {
                     // Notify owner of a rev that failed:
-                    string desc = docErr.description();
-                    warn("Failed to insert '%.*s' #%.*s : %s", SPLAT(rev->docID), SPLAT(rev->revID), desc.c_str());
+                    string desc = logDescription(docErr);
+                    warn("Failed to insert '%" LOG_FMT_DOTS "' #%" LOG_FMT_DOTS " : %s", LOG_UD(SPLAT(rev->docID)),
+                         LOG_MD(SPLAT(rev->revID)), desc.c_str());
                     rev->error = docErr;
                     if ( docErr == C4Error{LiteCoreDomain, kC4ErrorDeltaBaseUnknown}
                          || docErr == C4Error{LiteCoreDomain, kC4ErrorCorruptDelta} )
@@ -104,7 +105,8 @@ namespace litecore::repl {
                 // removed from all channels the client has access to. Purge it.
                 if ( collection->purgeDocument(rev->docID) ) {
                     auto collPath = _options->collectionPath(collectionIndex());
-                    logVerbose("    {'%.*s (%.*s)' removed (purged)}", SPLAT(rev->docID), SPLAT(collPath));
+                    logVerbose("    {'%" LOG_FMT_DOTS " (%" LOG_FMT_DOTS ")' removed (purged)}",
+                               LOG_UD(SPLAT(rev->docID)), LOG_MD(SPLAT(collPath)));
                 }
                 return true;
             } else {
@@ -149,14 +151,16 @@ namespace litecore::repl {
                 auto   doc = collection->putDocument(put, &commonAncestorIndex, outError);
                 if ( !doc ) return false;
                 auto collPath = _options->collectionPath(collectionIndex());
-                logVerbose("    {'%.*s (%.*s)' #%.*s <- %.*s} seq %" PRIu64, SPLAT(rev->docID), SPLAT(collPath),
-                           SPLAT(rev->revID), SPLAT(rev->historyBuf), (uint64_t)doc->selectedRev().sequence);
+                logVerbose("    {'%" LOG_FMT_DOTS " (%" LOG_FMT_DOTS ")' #%" LOG_FMT_DOTS " <- %" LOG_FMT_DOTS
+                           "} seq %" LOG_FMT_U64,
+                           LOG_UD(SPLAT(rev->docID)), LOG_MD(SPLAT(collPath)), LOG_MD(SPLAT(rev->revID)),
+                           LOG_MD(SPLAT(rev->historyBuf)), LOG_MD(doc->selectedRev().sequence));
                 rev->sequence = doc->selectedRev().sequence;
                 if ( commonAncestorIndex == 0 ) rev->alreadyExisted = true;
                 if ( doc->selectedRev().flags & kRevIsConflict ) {
                     // Note that rev was inserted but caused a conflict:
-                    logInfo("Created conflict with '%.*s (%.*s)' #%.*s", SPLAT(rev->docID), SPLAT(collPath),
-                            SPLAT(rev->revID));
+                    logInfo("Created conflict with '%" LOG_FMT_DOTS " (%" LOG_FMT_DOTS ")' #%" LOG_FMT_DOTS,
+                            LOG_UD(SPLAT(rev->docID)), LOG_MD(SPLAT(collPath)), LOG_MD(SPLAT(rev->revID)));
                     rev->flags |= kRevIsConflict;
                     rev->isWarning = true;
                     DebugAssert(put.allowConflict);

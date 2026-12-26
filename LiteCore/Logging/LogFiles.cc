@@ -57,10 +57,14 @@ namespace litecore {
             }
 
             string header = CONCAT("serialNo=" << _rotateSerialNo << ","
-                                               << "logDirectory=" << _options.directory << ","
+                                               << "logDirectory=" << LOG_SD(_options.directory) << ","
                                                << "fileLogLevel=" << int(_level) << ","
                                                << "fileMaxSize=" << _options.maxSize << ","
                                                << "fileMaxCount=" << _options.maxCount);
+
+            string initialMessage = _options.initialMessage.starts_with(kLiteCoreInitialMessagePrefix)
+                                            ? _options.initialMessage
+                                            : logTag(kLogTagSystemData, _options.initialMessage);
 
             if ( _options.isPlaintext ) {
                 LogDecoder::writeTimestamp(LogDecoder::now(), _fileOut, true);
@@ -69,13 +73,13 @@ namespace litecore {
                 if ( !_options.initialMessage.empty() ) {
                     LogDecoder::writeTimestamp(LogDecoder::now(), _fileOut, true);
                     LogDecoder::writeHeader(levelName(), "", _fileOut);
-                    _fileOut << "---- " << _options.initialMessage << " ----" << endl;
+                    _fileOut << "---- " << initialMessage << " ----" << endl;
                 }
             } else {
                 _logEncoder = make_unique<LogEncoder>(_fileOut, LogEncoder::LogLevel(_level));
                 _logEncoder->log("", "---- %s ----", header.c_str());
                 if ( !_options.initialMessage.empty() ) {
-                    _logEncoder->log("", "---- %s ----", _options.initialMessage.c_str());
+                    _logEncoder->log("", "---- %s ----", initialMessage.c_str());
                 }
                 _logEncoder->flush();  // Make sure at least the magic bytes are present
             }

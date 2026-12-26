@@ -177,14 +177,21 @@ CBL_CORE_API void c4log_warnOnErrors(bool) C4API;
 /** Returns true if warn-on-errors is on; see \ref c4log_warnOnErrors. Default is false.*/
 CBL_CORE_API bool c4log_getWarnOnErrors(void) C4API;
 
-#ifdef COUCHBASE_ENTERPRISE
-
-/** Categories of data that LiteCore can tag in its log messages. */
+/** Categories of data that LiteCore can tag in its log messages. Tagging is an Enterprise
+    Edition feature; see \ref c4log_setTagging. */
 typedef C4_OPTIONS(uint8_t, C4LogTagFlags){
         kC4LogTagUserData   = 0x01,  ///< User data, tagged with <ud> and </ud>
         kC4LogTagSystemData = 0x02,  ///< System data, tagged with <sd> and </sd>
         kC4LogTagMetaData   = 0x04,  ///< Metadata, tagged with <md> and </md>
 };
+
+/** Returns the categories of data that LiteCore tags in its log messages, as set by
+    \ref c4log_setTagging. Always 0 in Community Edition.
+    For LiteCore's own test programs, which compile some LiteCore sources themselves;
+    platforms don't need it. */
+CBL_CORE_API C4LogTagFlags c4log_getTaggingFlags(void) C4API;
+
+#ifdef COUCHBASE_ENTERPRISE
 
 /** Sets which categories of data LiteCore tags in its log messages.
     Values of a category in `flags` are wrapped in that category's tags. Values of

@@ -14,6 +14,7 @@
 #include "c4Internal.hh"
 #include "Backtrace.hh"
 #include "Error.hh"
+#include "Logging.hh"
 #include "StringUtil.hh"
 #include "WebSocketInterface.hh"  // For WebSocket error codes
 #include <deque>
@@ -234,17 +235,24 @@ __cold string C4Error::message() const {
     }
 }
 
-__cold string C4Error::description() const {
-    if ( code == 0 ) return "No error";
-    const char*  errName = getErrorName(*this);
+// Formats an error as its domain, its code's name (or number) and its message.
+// If `tagMessage` is true, the message is tagged as user data, for logging.
+__cold static string formatDescription(const C4Error& err, bool tagMessage) {
+    if ( err.code == 0 ) return "No error";
+    const char*  errName = getErrorName(err);
     stringstream str;
-    str << error::nameOfDomain((error::Domain)domain) << " ";
+    str << error::nameOfDomain((error::Domain)err.domain) << " ";
     if ( errName ) str << errName;
     else
-        str << "error " << code;
-    str << ", \"" << message() << "\"";
+        str << "error " << err.code;
+    string message = err.message();
+    str << ", \"" << (tagMessage ? logTag(kLogTagUserData, message) : message) << "\"";
     return str.str();
 }
+
+__cold string C4Error::description() const { return formatDescription(*this, false); }
+
+__cold string litecore::logDescription(const C4Error& err) { return formatDescription(err, true); }
 
 __cold string C4Error::backtrace() const {
     if ( auto info = ErrorTable::instance().copy(*this); info && info->backtrace ) return info->backtrace->toString();
