@@ -23,23 +23,23 @@ namespace litecore {
 
     void CopyPrebuiltDB(const litecore::FilePath& from, const litecore::FilePath& to, const C4DatabaseConfig* config) {
         if ( !from.exists() ) {
-            Warn("No database exists at %s, cannot copy!", from.path().c_str());
+            Warn("No database exists at %s, cannot copy!", LOG_SD(from.path()));
             error::_throw(error::Domain::LiteCore, kC4ErrorNotFound);
         }
 
         FilePath dbPath = from["db.sqlite3"];
         if ( DataFile::openCountOnPath(dbPath) > 0 ) {
-            Warn("The prebuilt database %s is open, cannot copy!", from.path().c_str());
+            Warn("The prebuilt database %s is open, cannot copy!", LOG_SD(from.path()));
             error::_throw(error::LiteCoreError::Busy, "The prebuilt database %s is open, cannot copy!",
                           from.path().c_str());
         }
 
         if ( to.exists() ) {
-            Warn("Database already exists at %s, cannot copy!", to.path().c_str());
+            Warn("Database already exists at %s, cannot copy!", LOG_SD(to.path()));
             error::_throw(error::Domain::POSIX, EEXIST);
         }
 
-        Log("Copying prebuilt database from %s to %s", from.path().c_str(), to.path().c_str());
+        Log("Copying prebuilt database from %s to %s", LOG_SD(from.path()), LOG_SD(to.path()));
 
         FilePath temp = FilePath::sharedTempDirectory(std::string(to.parentDir())).mkTempDir();
         temp.delRecursive();

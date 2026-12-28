@@ -464,7 +464,7 @@ namespace litecore::websocket {
 
     void BuiltInWebSocket::closeWithException(const exception& x, const char* where) {
         // Convert exception to CloseStatus:
-        logError("caught exception %s: %s", where, x.what());
+        logError("caught exception %s: %s", where, LOG_UD(x.what()));
         error e = error::convertException(x);
         closeWithError(c4error_make(C4ErrorDomain(e.domain), e.code, slice(e.what())));
     }
@@ -481,7 +481,7 @@ namespace litecore::websocket {
                 status.reason = kPOSIXError;
             else if ( err.domain == NetworkDomain )
                 status.reason = kNetworkError;
-            logError("closeWithError %s", err.description().c_str());
+            logError("closeWithError %s", logDescription(err).c_str());
             onClose(status);
         }
         _selfRetain = nullptr;  // allow myself to be freed now

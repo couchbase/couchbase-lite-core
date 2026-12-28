@@ -164,7 +164,7 @@ namespace litecore::blip {
         }
 
         std::string loggingIdentifier() const override {
-            return _connection ? _connection->name()
+            return _connection ? logTag(kLogTagUserData, _connection->name())
                                : Logging::loggingIdentifier();  // NOLINT(bugprone-parent-virtual-call)
         }
 
@@ -476,7 +476,7 @@ namespace litecore::blip {
                                 stringstream dump;
                                 bool         withBody = BLIPMessagesLog.willLog(LogLevel::Verbose);
                                 msg->dump(dump, withBody);
-                                BLIPMessagesLog.log(LogLevel::Info, "RECEIVED: %s", dump.str().c_str());
+                                BLIPMessagesLog.log(LogLevel::Info, "RECEIVED: %s", LOG_UD(dump.str()));
                             }
                         }
 
@@ -492,7 +492,7 @@ namespace litecore::blip {
                 }
 
             } catch ( const std::exception& x ) {
-                logError("Caught exception handling incoming BLIP message: %s", x.what());
+                logError("Caught exception handling incoming BLIP message: %s", LOG_UD(x.what()));
                 _closeWithError(error::convertException(x));
             }
         }
@@ -664,7 +664,7 @@ namespace litecore::blip {
             stringstream dump;
             bool         withBody = BLIPMessagesLog.willLog(LogLevel::Verbose);
             msg->dump(dump, withBody);
-            BLIPMessagesLog.log(LogLevel::Info, "SENDING: %s", dump.str().c_str());
+            BLIPMessagesLog.log(LogLevel::Info, "SENDING: %s", LOG_UD(dump.str()));
         }
 
         _io->queueMessage(msg);
@@ -685,13 +685,13 @@ namespace litecore::blip {
     }
 
     void Connection::close(CloseCode closeCode, slice errorMessage) {
-        logInfo("Closing with code %d, msg '%.*s'", closeCode, SPLAT(errorMessage));
+        logInfo("Closing with code %d, msg '%" LOG_FMT_DOTS "'", closeCode, LOG_UD(SPLAT(errorMessage)));
         _state = kClosing;
         _io->close(closeCode, errorMessage);
     }
 
     void Connection::closed(const CloseStatus& status) {
-        logInfo("Closed with %-s %d: %.*s", status.reasonName(), status.code, SPLAT(status.message));
+        logInfo("Closed with %-s %d: %" LOG_FMT_DOTS, status.reasonName(), status.code, LOG_UD(SPLAT(status.message)));
         _state       = status.isNormal() ? kClosed : kDisconnected;
         _closeStatus = status;
         delegateWeak()->invoke(&ConnectionDelegate::onClose, status, _state);

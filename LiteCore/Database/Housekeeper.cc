@@ -163,7 +163,7 @@ namespace litecore {
                 // Update MaxRowid
                 dataFile->setDefaultDeletedDocsCutoffRowid(rowidLow - 1, t);
             } catch ( const exception& exc ) {
-                warn("Migration of deleted docs hit an exception %s", exc.what());
+                warn("Migration of deleted docs hit an exception %s", LOG_UD(exc.what()));
                 t.abort();
                 return -1;
             }

@@ -17,7 +17,7 @@
 namespace litecore::actor {
 
     void Actor::caughtException(const std::exception& x) {
-        Warn("Caught exception in Actor %s: %s", actorName().c_str(), x.what());
+        Warn("Caught exception in Actor %s: %s", LOG_UD(actorName()), LOG_UD(x.what()));
     }
 
     void Actor::waitTillCaughtUp() {

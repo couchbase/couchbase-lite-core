@@ -290,7 +290,7 @@ namespace litecore { namespace actor {
         void ThreadedMailbox::reschedule() { Scheduler::schedule(this); }
 
         void ThreadedMailbox::performNextMessage() {
-            LogVerbose(ActorLog, "%s performNextMessage", _actor->actorName().c_str());
+            LogVerbose(ActorLog, "%s performNextMessage", LOG_UD(_actor->actorName()));
             DebugAssert(++_active == 1);  // Fail-safe check to detect 'impossible' re-entrant call
             sCurrentActor = _actor;
             auto& fn      = front();
@@ -308,7 +308,7 @@ namespace litecore { namespace actor {
         void ThreadedMailbox::logStats() const {
 #    if ACTORS_TRACK_STATS
             LogTo(ActorLog, "%s handled %d events; max queue depth was %d; max latency was %s; busy %s (%.1f%%)",
-                  _actor->actorName().c_str(), _callCount, _maxEventCount,
+                  LOG_UD(_actor->actorName()), _callCount, _maxEventCount,
                   fleece::Stopwatch::formatTime(_maxLatency).c_str(),
                   fleece::Stopwatch::formatTime(_busy.elapsed()).c_str(),
                   (_busy.elapsed() / _createdAt.elapsed()) * 100.0);

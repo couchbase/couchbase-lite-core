@@ -112,7 +112,7 @@ namespace litecore::repl {
 
     void C4WebSocket::closeWithException() {
         C4Error error = C4Error::fromCurrentException();
-        WarnError("Closing socket due to C++ exception: %s\n%s", error.description().c_str(),
+        WarnError("Closing socket due to C++ exception: %s\n%s", logDescription(error).c_str(),
                   error.backtrace().c_str());
         close(kCodeUnexpectedCondition, "Internal exception"_sl);
     }

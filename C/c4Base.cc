@@ -134,7 +134,7 @@ namespace litecore {
 }  // namespace litecore
 
 __cold void C4Error::warnCurrentException(const char* inFunction) noexcept {
-    C4WarnError("Caught & ignored exception %s in %s", C4Error::fromCurrentException().description().c_str(),
+    C4WarnError("Caught & ignored exception %s in %s", logDescription(C4Error::fromCurrentException()).c_str(),
                 inFunction);
 }
 

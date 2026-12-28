@@ -475,7 +475,7 @@ namespace litecore {
         const char* name = typeid(x).name();
         while ( isalpha(*name) ) ++name;
         while ( isdigit(*name) ) ++name;
-        Warn("Caught unexpected C++ %s(\"%s\")", name, x.what());
+        Warn("Caught unexpected C++ %s(\"%s\")", name, LOG_UD(x.what()));
         auto err = error(error::LiteCore, error::UnexpectedError, x.what());
         err.captureBacktrace();  // always get backtrace of unexpected exceptions
         return err;
@@ -564,7 +564,7 @@ namespace litecore {
         if ( sWarnOnError && !isUnremarkable() ) {
             if ( sNotableExceptionHook ) sNotableExceptionHook();
             captureBacktrace(2 + skipFrames);
-            WarnError("LiteCore throwing %s error %d: %s\n%s", nameOfDomain(domain), code, what(),
+            WarnError("LiteCore throwing %s error %d: %s\n%s", nameOfDomain(domain), code, LOG_UD(what()),
                       backtrace->toString().c_str());
         }
         throw *this;
@@ -611,7 +611,7 @@ namespace litecore {
             fprintf(stderr, "%s (%s:%u, in %s)", messageStr.c_str(), file, line, fn);
         auto err = error(LiteCore, AssertionFailed, messageStr);
         err.captureBacktrace(1);  // always get backtrace of assertion failure
-        WarnError("%s (%s:%u, in %s)\n%s", messageStr.c_str(), file, line, fn, err.backtrace->toString().c_str());
+        WarnError("%s (%s:%u, in %s)\n%s", LOG_UD(messageStr), file, line, fn, err.backtrace->toString().c_str());
         throw error(LiteCore, AssertionFailed, messageStr, err.backtrace);
     }
 

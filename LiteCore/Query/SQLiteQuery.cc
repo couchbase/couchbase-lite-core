@@ -63,7 +63,7 @@ namespace litecore {
         SQLiteQuery(SQLiteDataFile& dataFile, slice queryStr, QueryLanguage language, SQLiteKeyStore* defaultKeyStore)
             : Query(dataFile, queryStr, language) {
             static constexpr const char* kLanguageName[] = {"JSON", "N1QL"};
-            logInfo("Compiling %s query: %.*s", kLanguageName[(int)language], SPLAT(queryStr));
+            logInfo("Compiling %s query: %" LOG_FMT_DOTS, kLanguageName[(int)language], LOG_UD(SPLAT(queryStr)));
 
             switch ( language ) {
                 case QueryLanguage::kJSON:
@@ -82,7 +82,7 @@ namespace litecore {
                                         stringprintf("%s", "N1QL error: missing the FROM clause"));
                         }
                         _json = ((MutableDict*)result)->toJSON(true);
-                        logVerbose("N1QL query translated to: %.*s", SPLAT(_json));
+                        logVerbose("N1QL query translated to: %" LOG_FMT_DOTS, LOG_UD(SPLAT(_json)));
                         break;
                     }
             }
@@ -90,7 +90,7 @@ namespace litecore {
             QueryTranslator qp(dataFile, defaultKeyStore->collectionName(), defaultKeyStore->tableName());
             qp.parseJSON(_json);
             string sql = qp.SQL();
-            logInfo("Compiled as %s", sql.c_str());
+            logInfo("Compiled as %s", LOG_UD(sql));
 
             // Collect the KeyStores read by this query:
             for ( const string& table : qp.collectionTablesUsed() )
@@ -111,7 +111,7 @@ namespace litecore {
                     error::_throw(error::NoSuchIndex, "'match' test requires a full-text index");
             }
 
-            LogTo(SQL, "Compiled {Query#%u}: %s", getObjectRef(), sql.c_str());
+            LogTo(SQL, "Compiled {Query#%u}: %s", getObjectRef(), LOG_UD(sql));
             _statement = dataFile.compile(sql.c_str());
 
             _1stCustomResultColumn = qp.firstCustomResultColumn();
@@ -261,7 +261,7 @@ namespace litecore {
             }
             if ( willLog(LogLevel::Verbose) ) {
                 alloc_slice json = _iter->asArray()->toJSON();
-                logVerbose("--> %.*s", SPLAT(json));
+                logVerbose("--> %" LOG_FMT_DOTS, LOG_UD(SPLAT(json)));
             }
             return true;
         }
@@ -374,7 +374,7 @@ namespace litecore {
             if ( !_unboundParameters.empty() ) {
                 stringstream msg;
                 for ( const string& param : _unboundParameters ) msg << " $" << param;
-                Warn("Some query parameters were left unbound and will have value `MISSING`:%s", msg.str().c_str());
+                Warn("Some query parameters were left unbound and will have value `MISSING`:%s", LOG_UD(msg.str()));
             }
 
             LogStatement(*_statement);

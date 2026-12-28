@@ -87,7 +87,7 @@ namespace litecore { namespace crypto {
     static inline void warnCFError(CFErrorRef cfError, const char *fnName) {
         auto error = (__bridge NSError*)cfError;
         auto message = error.description;
-        LogError(TLSLogDomain, "%s failed: %s", fnName, message.UTF8String);
+        LogError(TLSLogDomain, "%s failed: %s", fnName, LOG_UD(message.UTF8String));
     }
 
 
@@ -485,8 +485,8 @@ namespace litecore { namespace crypto {
     void Cert::save(const std::string &persistentID, bool entireChain) {
         @autoreleasepool {
             auto name = subjectName();
-            LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%.*s'",
-                persistentID.c_str(), SPLAT(name));
+            LogTo(TLSLogDomain, "Adding a certificate chain with the id '%s' to the Keychain for '%" LOG_FMT_DOTS "'",
+                LOG_MD(persistentID), LOG_UD(SPLAT(name)));
             
             NSString* label = [NSString stringWithCString: persistentID.c_str() encoding: NSUTF8StringEncoding];
             CFTypeRef ref = findInKeychain(@{
@@ -519,8 +519,8 @@ namespace litecore { namespace crypto {
                 
                 if (status == errSecDuplicateItem && cert != this) {
                     // Ignore duplicates as it might be referenced by the other certificates
-                    LogTo(TLSLogDomain, "Ignore adding the certificate to the Keychain for '%.*s' as duplicated",
-                        SPLAT(cert->subjectName()));
+                    LogTo(TLSLogDomain, "Ignore adding the certificate to the Keychain for '%" LOG_FMT_DOTS "' as duplicated",
+                        LOG_UD(SPLAT(cert->subjectName())));
                     continue;
                 } else {
                     checkOSStatus(status, "SecItemAdd", "Couldn't add a certificate to the Keychain");
@@ -566,7 +566,7 @@ namespace litecore { namespace crypto {
 
     fleece::Retained<Cert> Cert::loadCert(const std::string &persistentID) {
         @autoreleasepool {
-            LogTo(TLSLogDomain, "Loading a certificate chain with the id '%s' from the Keychain", persistentID.c_str());
+            LogTo(TLSLogDomain, "Loading a certificate chain with the id '%s' from the Keychain", LOG_MD(persistentID));
             
             NSString* label = [NSString stringWithCString: persistentID.c_str()
                                                  encoding: NSUTF8StringEncoding];
@@ -601,7 +601,7 @@ namespace litecore { namespace crypto {
             CFErrorRef cferr;
             if (!SecTrustEvaluateWithError(trustRef, &cferr)) {
                 auto error = (__bridge NSError*)cferr;
-                LogVerbose(TLSLogDomain, "SecTrustEvaluateWithError failed: %s", error.description.UTF8String);
+                LogVerbose(TLSLogDomain, "SecTrustEvaluateWithError failed: %s", LOG_UD(error.description.UTF8String));
             }
             err = SecTrustGetTrustResult(trustRef, &result);
             checkOSStatus(err, "SecTrustEvaluate",
@@ -625,7 +625,7 @@ namespace litecore { namespace crypto {
     bool Cert::exists(const std::string &persistentID) {
         @autoreleasepool {
             LogTo(TLSLogDomain, "Checking if the certificate chain with id '%s' exists in the Keychain.",
-                  persistentID.c_str());
+                  LOG_MD(persistentID));
 
             NSString* label = [NSString stringWithCString: persistentID.c_str()
                                                  encoding: NSUTF8StringEncoding];
@@ -644,7 +644,7 @@ namespace litecore { namespace crypto {
 
     void Cert::deleteCert(const std::string &persistentID) {
         @autoreleasepool {
-            LogTo(TLSLogDomain, "Deleting certificate chain with ID '%s' from Keychain", persistentID.c_str());
+            LogTo(TLSLogDomain, "Deleting certificate chain with ID '%s' from Keychain", LOG_MD(persistentID));
             
             // Look up the root certificate by label:
             NSString* label = [NSString stringWithCString: persistentID.c_str() encoding: NSUTF8StringEncoding];
@@ -657,7 +657,7 @@ namespace litecore { namespace crypto {
             if (!certRef) {
                 LogTo(TLSLogDomain,
                       "Skipping deletion: no cert with label '%s' found in Keychain",
-                      persistentID.c_str());
+                      LOG_MD(persistentID));
                 return;
             }
             
@@ -679,7 +679,7 @@ namespace litecore { namespace crypto {
                 if (!attrs) {
                     LogTo(TLSLogDomain,
                           "Skipping deletion: cert at index %d (label '%s') not found in Keychain",
-                          i, persistentID.c_str());
+                          i, LOG_MD(persistentID));
                     continue;
                 }
                 
@@ -689,7 +689,7 @@ namespace litecore { namespace crypto {
                 if (![certLabel isEqualToString: expectedLabel]) {
                     LogTo(TLSLogDomain,
                           "Skipping deletion: cert at index %d label mismatch (expected: '%s', actual: '%s')",
-                          i, [expectedLabel UTF8String], [certLabel UTF8String]);
+                          i, LOG_MD([expectedLabel UTF8String]), LOG_MD([certLabel UTF8String]));
                     continue;
                 }
                 
@@ -745,7 +745,7 @@ namespace litecore { namespace crypto {
             }
             
             LogTo(TLSLogDomain, "findSigningRootCert: Evaluating %s ...",
-                  describe((__bridge SecCertificateRef)certChain.firstObject).c_str());
+                  LOG_MD(describe((__bridge SecCertificateRef)certChain.firstObject)));
             
             SecTrustRef trust;
             checkOSStatus(SecTrustCreateWithCertificates((__bridge CFArrayRef)certChain, policy, &trust),
@@ -759,7 +759,7 @@ namespace litecore { namespace crypto {
             CFErrorRef cferr;
             if (!SecTrustEvaluateWithError(trust, &cferr)) {
                 auto error = (__bridge NSError*)cferr;
-                LogVerbose(TLSLogDomain, "SecTrustEvaluateWithError failed: %s", error.description.UTF8String);
+                LogVerbose(TLSLogDomain, "SecTrustEvaluateWithError failed: %s", LOG_UD(error.description.UTF8String));
             }
             err = SecTrustGetTrustResult(trust, &result);
             checkOSStatus(err, "SecTrustEvaluate", "Couldn't validate certificate");
@@ -772,7 +772,7 @@ namespace litecore { namespace crypto {
             CFArrayRef certs = SecTrustCopyCertificateChain(trust);
             for (CFIndex i = 1; i < certCount; ++i) {
                 SecCertificateRef certRef = (SecCertificateRef)CFArrayGetValueAtIndex(certs, i);
-                LogTo(TLSLogDomain, "    ... root %s", describe(certRef).c_str());
+                LogTo(TLSLogDomain, "    ... root %s", LOG_MD(describe(certRef)));
                 CFDataRef dataRef = SecCertificateCopyData(certRef);
                 CFAutorelease(dataRef);
                 Retained<Cert> cert = new Cert(slice(dataRef));

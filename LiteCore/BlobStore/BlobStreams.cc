@@ -88,7 +88,7 @@ namespace litecore {
         try {
             ok = _tmpPath.del();
         } catch ( ... ) {}
-        if ( !ok ) Warn("BlobWriteStream: unable to delete temporary file %s", _tmpPath.path().c_str());
+        if ( !ok ) Warn("BlobWriteStream: unable to delete temporary file %s", LOG_SD(_tmpPath.path()));
         return ok;
     }
 

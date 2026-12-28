@@ -184,7 +184,7 @@ namespace litecore::net {
             if ( root ) rootStr = string(root->dataOfChain());
             return true;
         } catch ( const std::exception& x ) {
-            Warn("Unable to find a root cert: %s", x.what());
+            Warn("Unable to find a root cert: %s", LOG_UD(x.what()));
             return false;
         }
     }

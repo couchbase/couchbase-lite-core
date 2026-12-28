@@ -12,11 +12,20 @@
 
 #pragma once
 #include "c4Compat.h"
+#include "fleece/PlatformCompat.hh"
+#include "fleece/slice.hh"
+#include <algorithm>
 #include <atomic>
+#include <charconv>
+#include <concepts>
 #include <cstdarg>
 #include <cstdint>
 #include <cinttypes>  //for stdint.h fmt specifiers
+#include <cstring>
+#include <memory>
 #include <string>
+#include <string_view>
+#include <type_traits>
 
 /*
     This is a configurable console-logging facility that lets logging be turned on and off independently for various subsystems or areas of the code. It's used similarly to printf:
@@ -90,6 +99,232 @@ namespace litecore {
 #else
     // Tagging is an Enterprise Edition feature; in Community Edition no class is ever enabled.
     constexpr LogTags enabledLogTags() noexcept { return 0; }
+#endif
+
+    /// An integer that \ref LOG_UD, \ref LOG_SD and \ref LOG_MD write as a number: any integer type
+    /// but `bool` and the character types.
+    template <class T>
+    concept LogInteger =
+            std::integral<T> && !std::same_as<T, bool> && !std::same_as<T, char> && !std::same_as<T, wchar_t>
+            && !std::same_as<T, char8_t> && !std::same_as<T, char16_t> && !std::same_as<T, char32_t>;
+
+    /// A scoped enum with an integer type, such as `C4SequenceNumber`, which \ref LOG_UD,
+    /// \ref LOG_SD and \ref LOG_MD write as its number.
+    template <class E>
+    concept LogScopedEnum = std::is_enum_v<E> && !std::is_convertible_v<E, std::underlying_type_t<E>>;
+
+    /// A value in a log message, as a C string for a "%s" specifier: wrapped in the tags of class
+    /// `tag` (e.g. "<ud>doc1</ud>") if that class is enabled, otherwise unchanged. Use it through
+    /// \ref LOG_UD, \ref LOG_SD and \ref LOG_MD, which in Enterprise Edition always make one.
+    ///
+    /// - It reads the switch once, so the tags are always balanced.
+    /// - A tagged value ends at its first NUL byte, as it would in a "%s" argument, so that the
+    ///   closing tag is never cut off.
+    /// - An untagged C string or `std::string` isn't copied: \ref c_str returns its own pointer.
+    ///   Other values are copied into an inline buffer, which only a long value overflows into
+    ///   the heap.
+    /// - Integers, and scoped enums such as sequences, are written in decimal.
+    ///
+    /// It is a temporary for one log statement: \ref c_str is only valid until the end of it.
+    class TaggedValue {
+      public:
+        TaggedValue(LogTag tag, const char* value) { init(tagName(tag), value); }
+
+        TaggedValue(LogTag tag, const std::string& value) { init(tagName(tag), value); }
+
+        TaggedValue(LogTag tag, fleece::slice value) { init(tagName(tag), value); }
+
+        template <LogInteger T>
+        TaggedValue(LogTag tag, T value) {
+            if constexpr ( std::is_signed_v<T> ) initNumber(tagName(tag), int64_t(value));
+            else
+                initNumber(tagName(tag), uint64_t(value));
+        }
+
+        template <LogScopedEnum E>
+        TaggedValue(LogTag tag, E value) : TaggedValue(tag, std::underlying_type_t<E>(value)) {}
+
+        TaggedValue(const TaggedValue&)            = delete;
+        TaggedValue& operator=(const TaggedValue&) = delete;
+
+        /// The value as a C string, valid until this object is destroyed.
+        const char* c_str() const noexcept { return _str; }
+
+        const char* get() const noexcept { return _str; }  ///< The same as \ref c_str, for \ref logArg.
+
+      private:
+        /// The name of the tag of class `tag` ("ud", "sd" or "md"), or empty if it's disabled.
+        static std::string_view tagName(LogTag tag) noexcept {
+            if ( !(enabledLogTags() & tag) ) return {};
+            switch ( tag ) {
+                case kLogTagUserData:
+                    return "ud";
+                case kLogTagSystemData:
+                    return "sd";
+                case kLogTagMetadata:
+                    return "md";
+            }
+            return {};
+        }
+
+        // `name` is the tag's name, or empty if the tag is off. Each init() finds the length that
+        // "%s" would read, up to the first NUL byte, so that the closing tag comes before any NUL.
+
+        // An untagged C string or std::string is passed through without a copy.
+        void init(std::string_view name, const char* value) {
+            if ( name.empty() ) _str = value ? value : "";
+            else
+                copy(name, value, value ? strlen(value) : 0);  // a C string has no NUL inside
+        }
+
+        void init(std::string_view name, const std::string& value) {
+            if ( name.empty() ) _str = value.c_str();
+            else
+                copy(name, value.data(), strnlen(value.data(), value.size()));
+        }
+
+        // A slice isn't necessarily NUL-terminated, so its length is bounded by its size.
+        NOINLINE void init(std::string_view name, fleece::slice value) {
+            copy(name, value.buf, value.buf ? strnlen((const char*)value.buf, value.size) : 0);
+        }
+
+        // Out of line, so that each call site only makes a call.
+        NOINLINE void initNumber(std::string_view name, int64_t value) {
+            char digits[20];  // enough for INT64_MIN
+            auto end = std::to_chars(digits, digits + sizeof(digits), value).ptr;
+            init(name, fleece::slice(digits, size_t(end - digits)));
+        }
+
+        NOINLINE void initNumber(std::string_view name, uint64_t value) {
+            char digits[20];  // enough for UINT64_MAX
+            auto end = std::to_chars(digits, digits + sizeof(digits), value).ptr;
+            init(name, fleece::slice(digits, size_t(end - digits)));
+        }
+
+        // Copies the `size` bytes at `buf`, in tags `name` unless it's empty, into the buffer as a
+        // C string.
+        NOINLINE void copy(std::string_view name, const void* buf, size_t size) {
+            size_t total = size + (name.empty() ? 0 : 2 * name.size() + 5);
+
+            char* dst = _buf;
+            if ( total >= sizeof(_buf) ) {  // needs room for the trailing NUL
+                _overflow.reset(new char[total + 1]);
+                dst = _overflow.get();
+            }
+            _str = dst;
+            if ( !name.empty() ) {
+                *dst++ = '<';
+                dst    = std::copy(name.begin(), name.end(), dst);
+                *dst++ = '>';
+            }
+            if ( size > 0 ) {
+                memcpy(dst, buf, size);
+                dst += size;
+            }
+            if ( !name.empty() ) {
+                *dst++ = '<';
+                *dst++ = '/';
+                dst    = std::copy(name.begin(), name.end(), dst);
+                *dst++ = '>';
+            }
+            *dst = '\0';
+        }
+
+        const char*             _str;
+        std::unique_ptr<char[]> _overflow;  // used only if the value doesn't fit in _buf
+        char                    _buf[128];  // deliberately uninitialized
+    };
+
+    /// Returns `value` as a string, tagged as \ref TaggedValue does. Use it for strings that are
+    /// built at runtime and outlive a log statement; in a log statement, use \ref LOG_UD,
+    /// \ref LOG_SD and \ref LOG_MD.
+    inline std::string logTag(LogTag tag, fleece::slice value) { return TaggedValue(tag, value).c_str(); }
+
+#ifndef COUCHBASE_ENTERPRISE
+    /// A number in a log message in Community Edition, which never tags. It is passed to the
+    /// format as it is, so its specifier is the usual one (see \ref LOG_FMT_D).
+    template <class N>
+    struct UntaggedNumber {
+        N value;
+
+        N get() const noexcept { return value; }
+    };
+#endif
+
+    /// Makes the argument of \ref LOG_UD, \ref LOG_SD and \ref LOG_MD; the format receives its
+    /// `get()`. In Enterprise Edition that is always a C string from a \ref TaggedValue. In
+    /// Community Edition, which never tags, a number is passed as it is.
+    template <class V>
+    auto logArg(LogTag tag, V&& value) {
+#ifndef COUCHBASE_ENTERPRISE
+        using T = std::remove_cvref_t<V>;
+        if constexpr ( LogInteger<T> ) return UntaggedNumber<T>{value};
+        else if constexpr ( LogScopedEnum<T> )
+            return UntaggedNumber<std::underlying_type_t<T>>{std::underlying_type_t<T>(value)};
+        else
+#endif
+            return TaggedValue(tag, std::forward<V>(value));
+    }
+
+/// Tag a value in a log message as user data (LOG_UD), system data (LOG_SD) or metadata (LOG_MD).
+///
+/// Put inside one LOG_xx(...) all the arguments that the value's specifier takes, and write the
+/// specifier as "%" followed by the LOG_FMT macro for it (below), like the PRIu64 family. A plain
+/// "%s" string needs no macro:
+///
+///     LogTo(DBLog, "Purging doc '%s.%" LOG_FMT_DOTS "' seq %" LOG_FMT_U64,
+///           LOG_MD(collection), LOG_UD(SPLAT(docID)), LOG_MD(seq));
+///
+/// In Enterprise Edition every LOG_xx(...) is a single C string, tagged if its class is enabled,
+/// and every LOG_FMT macro is "s". In Community Edition, which never tags, LOG_xx(...) gives back
+/// its arguments as they are and each LOG_FMT macro is the usual specifier, so the call is the same
+/// as without tagging. A mismatch between a specifier and its arguments is therefore a format
+/// warning in the Community Edition build.
+///
+/// - Give LOG_xx a number only as an argument of a format: in Community Edition it stays a number.
+/// - A string result points into a temporary that lives until the end of the log statement, so
+///   never store it.
+#define LOG_UD(...) LOG_ARG_(litecore::kLogTagUserData, __VA_ARGS__)
+#define LOG_SD(...) LOG_ARG_(litecore::kLogTagSystemData, __VA_ARGS__)
+#define LOG_MD(...) LOG_ARG_(litecore::kLogTagMetadata, __VA_ARGS__)
+
+// LOG_ARG_ picks LOG_ARG1_ for one argument, or LOG_ARG2_ for a length and a pointer, which
+// SPLAT(s) and FMTSLICE(s) expand to. LOG_EXPAND_ makes MSVC's traditional preprocessor split
+// __VA_ARGS__ into separate arguments.
+#define LOG_EXPAND_(X)             X
+#define LOG_PICK_(A, B, NAME, ...) NAME
+#define LOG_ARG_(TAG, ...)         LOG_EXPAND_(LOG_PICK_(__VA_ARGS__, LOG_ARG2_, LOG_ARG1_, _)(TAG, __VA_ARGS__))
+#define LOG_ARG1_(TAG, V)          (litecore::logArg(TAG, (V)).get())
+#ifdef COUCHBASE_ENTERPRISE
+#    define LOG_ARG2_(TAG, N, P) LOG_ARG1_(TAG, fleece::slice((P), size_t(N)))
+#else
+#    define LOG_ARG2_(TAG, N, P) N, P
+#endif
+
+/// The specifiers for LOG_UD, LOG_SD and LOG_MD values, written right after a bare "%". Each
+/// stands for the specifier the value takes without tagging, which Community Edition uses; in
+/// Enterprise Edition each is "s".
+///
+/// | Macro          | Community Edition | Arguments                                                    |
+/// |----------------|-------------------|--------------------------------------------------------------|
+/// | (none)         | %s                | a C string or `std::string`: LOG_xx(str)                     |
+/// | LOG_FMT_DOTS   | %.*s              | a length and a pointer: LOG_xx(SPLAT(s)), LOG_xx(FMTSLICE(s)), LOG_xx((int)n, p) |
+/// | LOG_FMT_D      | %d                | an `int`, or a smaller integer such as a port                |
+/// | LOG_FMT_U      | %u                | an `unsigned`, such as an interface index                    |
+/// | LOG_FMT_U64    | %" PRIu64         | a `uint64_t`, or a sequence                                  |
+///
+/// Put nothing between the "%" and the macro: in Enterprise Edition a precision such as "%.4"
+/// would cut the string short.
+#ifdef COUCHBASE_ENTERPRISE
+#    define LOG_FMT_DOTS "s"
+#    define LOG_FMT_D    "s"
+#    define LOG_FMT_U    "s"
+#    define LOG_FMT_U64  "s"
+#else
+#    define LOG_FMT_DOTS ".*s"
+#    define LOG_FMT_D    "d"
+#    define LOG_FMT_U    "u"
+#    define LOG_FMT_U64  PRIu64
 #endif
 
     static constexpr size_t kNumLogLevels = 5;  ///< Number of active levels, Debug...Error

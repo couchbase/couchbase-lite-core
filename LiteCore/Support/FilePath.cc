@@ -86,7 +86,8 @@ static int copyfile(const char* from, const char* to) {
             return -1;
         } else if ( bytes == 0 ) {
             // zero bytes are read. Do we want to try again? Well, let's consider it as an error
-            Warn("sys/sendfile makes no progress copying %s to %s and we bail out as failure.", from, to);
+            Warn("sys/sendfile makes no progress copying %s to %s and we bail out as failure.", LOG_SD(from),
+                 LOG_SD(to));
             if ( close(read_fd) < 0 ) {
                 // take the first errno due to close.
                 int e = errno;
@@ -577,7 +578,7 @@ namespace litecore {
         if ( asyncCleanup ) {
             thread([=] {
                 trashDir.delRecursive();
-                Log("Finished async delete of replaced <%s>", trashPath.path().c_str());
+                Log("Finished async delete of replaced <%s>", LOG_SD(trashPath.path()));
             }).detach();
         } else {
             trashDir.delRecursive();

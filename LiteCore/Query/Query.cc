@@ -29,7 +29,7 @@ namespace litecore {
         _disposed = true;
     }
 
-    std::string Query::loggingIdentifier() const { return string(_expression); }
+    std::string Query::loggingIdentifier() const { return logTag(kLogTagUserData, _expression); }
 
     DataFile& Query::dataFile() const {
         if ( !_dataFile ) error::_throw(error::NotOpen);

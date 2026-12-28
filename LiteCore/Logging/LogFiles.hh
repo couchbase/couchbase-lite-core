@@ -15,6 +15,7 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 C4_ASSUME_NONNULL_BEGIN
 
@@ -30,6 +31,9 @@ namespace litecore {
             int64_t     maxSize     = 1'000'000;  ///< Size in bytes at which files rotate
             int         maxCount    = 0;          ///< Max number of old files to preserve
             bool        isPlaintext = false;      ///< True to write text files, false for binary
+            /// True if the platform provided initialMessage (its user agent), which is tagged as
+            /// system data; false if it is LiteCore's own build info.
+            bool initialMessageIsProvided = false;
         };
 
         explicit LogFiles(const Options& options);

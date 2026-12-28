@@ -131,7 +131,7 @@ constexpr const char* kInvalidDbNameMsgTemplate =
 
 /*static*/ Retained<C4Database> C4Database::openNamed(slice name, const Config& config) {
     if ( !(config.flags & kC4DB_ReadOnly) && !isValidDbName(name) ) {
-        Warn(kInvalidDbNameMsgTemplate, name.asString().c_str());
+        Warn(kInvalidDbNameMsgTemplate, LOG_MD(name.asString()));
     }
 
     ensureConfigDirExists(config);

@@ -28,7 +28,7 @@ namespace litecore::qt {
         string message = vstringprintf(format, args);
         va_end(args);
 
-        Warn("Invalid LiteCore query: %s", message.c_str());
+        Warn("Invalid LiteCore query: %s", LOG_UD(message));
         throw error(error::LiteCore, error::InvalidQuery, message);
     }
 

@@ -137,7 +137,7 @@ namespace litecore {
     void SequenceTracker::beginTransaction() {
         Assert(!inTransaction());
 
-        logInfo("begin transaction at #%" PRIu64, (uint64_t)_lastSequence);
+        logInfo("begin transaction at #%" LOG_FMT_U64, LOG_MD(_lastSequence));
         _transaction                = make_unique<CollectionChangeNotifier>(this, nullptr);
         _preTransactionLastSequence = _lastSequence;
     }
@@ -155,8 +155,8 @@ namespace litecore {
 
         bool housekeeping = false;
         if ( commit ) {
-            logInfo("commit: sequences #%" PRIu64 " -- #%" PRIu64, (uint64_t)_preTransactionLastSequence + 1,
-                    (uint64_t)_lastSequence);
+            logInfo("commit: sequences #%" LOG_FMT_U64 " -- #%" LOG_FMT_U64, LOG_MD(_preTransactionLastSequence + 1),
+                    LOG_MD(_lastSequence));
             // Bump their committedSequences:
             for ( auto entry = next(_transaction->_placeholder); entry != _changes.end(); ++entry ) {
                 if ( !entry->isPlaceholder() ) {
@@ -166,8 +166,8 @@ namespace litecore {
             }
 
         } else {
-            logInfo("abort: from seq #%" PRIu64 " back to #%" PRIu64, (uint64_t)_lastSequence,
-                    (uint64_t)_preTransactionLastSequence);
+            logInfo("abort: from seq #%" LOG_FMT_U64 " back to #%" LOG_FMT_U64, LOG_MD(_lastSequence),
+                    LOG_MD(_preTransactionLastSequence));
             _lastSequence = _preTransactionLastSequence;
 
             // Revert their committedSequences:
@@ -208,8 +208,8 @@ namespace litecore {
 
     void SequenceTracker::_documentChanged(const alloc_slice& docID, const alloc_slice& revID, sequence_t sequence,
                                            uint64_t bodySize, RevisionFlags flags) {
-        logDebug("documentChanged('%.*s', %.*s, %llu, size=%llu, flags=%hhx", SPLAT(docID), SPLAT(revID), sequence,
-                 bodySize, flags);
+        logDebug("documentChanged('%" LOG_FMT_DOTS "', %" LOG_FMT_DOTS ", %" LOG_FMT_U64 ", size=%llu, flags=%hhx",
+                 LOG_UD(SPLAT(docID)), LOG_MD(SPLAT(revID)), LOG_MD(sequence), bodySize, flags);
         auto   shortBodySize = (uint32_t)min(bodySize, (uint64_t)UINT32_MAX);
         bool   listChanged   = true;
         Entry* entry;
@@ -433,12 +433,13 @@ namespace litecore {
 
     DocChangeNotifier::DocChangeNotifier(SequenceTracker* t, slice docID, Callback cb)
         : tracker(t), callback(std::move(cb)), _docEntry(tracker->addDocChangeNotifier(docID, this)) {
-        t->_logVerbose("Added doc change notifier %p for '%.*s'", this, SPLAT(docID));
+        t->_logVerbose("Added doc change notifier %p for '%" LOG_FMT_DOTS "'", this, LOG_UD(SPLAT(docID)));
     }
 
     DocChangeNotifier::~DocChangeNotifier() {
         if ( tracker ) {
-            tracker->_logVerbose("Removing doc change notifier %p from '%.*s'", this, SPLAT(_docEntry->docID));
+            tracker->_logVerbose("Removing doc change notifier %p from '%" LOG_FMT_DOTS "'", this,
+                                 LOG_UD(SPLAT(_docEntry->docID)));
             tracker->removeDocChangeNotifier(_docEntry, this);
         }
     }
@@ -458,7 +459,7 @@ namespace litecore {
         , tracker(t)
         , callback(std::move(cb))
         , _placeholder(tracker->addPlaceholderAfter(this, afterSeq)) {
-        if ( callback ) logInfo("Created, starting after #%" PRIu64, (uint64_t)afterSeq);
+        if ( callback ) logInfo("Created, starting after #%" LOG_FMT_U64, LOG_MD(afterSeq));
     }
 
     CollectionChangeNotifier::~CollectionChangeNotifier() {

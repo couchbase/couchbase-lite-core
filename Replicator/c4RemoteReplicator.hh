@@ -73,7 +73,7 @@ namespace litecore {
             if ( _status.level >= kC4Connecting ) return true;
             if ( _status.level == kC4Stopped )
                 C4Error::raise(LiteCoreDomain, kC4ErrorUnsupported, "Replicator is stopped");
-            logInfo("Retrying connection to %.*s (attempt #%u)...", SPLAT(_url), _retryCount + 1);
+            logInfo("Retrying connection to %" LOG_FMT_DOTS " (attempt #%u)...", LOG_UD(SPLAT(_url)), _retryCount + 1);
             if ( !_restart(false) ) {
                 UNLOCK();
                 notifyStateChanged();
@@ -187,7 +187,7 @@ namespace litecore {
                 // OK, we are going offline, to retry later:
                 _status.level = kC4Offline;
 
-                string desc = c4err.description();
+                string desc = logDescription(c4err);
                 if ( transient || statusFlag(kC4HostReachable) ) {
                     // On transient error, retry periodically, with exponential backoff:
                     unsigned delay = retryDelay(++_retryCount);

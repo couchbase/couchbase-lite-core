@@ -67,7 +67,7 @@ static HMODULE try_open_lib(const string& extensionPath) {
     static constexpr const char* file_extension = ".so";
 #endif
 
-    LogToAt(DBLog, Info, "Looking for extension at %s...", extensionPath.c_str());
+    LogToAt(DBLog, Info, "Looking for extension at %s...", LOG_SD(extensionPath));
     HMODULE libHandle = cbl_dlopen(extensionPath.c_str());
     if ( libHandle ) {
         LogToAt(DBLog, Info, "\t...Found!");
@@ -75,7 +75,7 @@ static HMODULE try_open_lib(const string& extensionPath) {
     }
 
     string with_extension = extensionPath + file_extension;
-    LogToAt(DBLog, Info, "Looking for extension at %s", with_extension.c_str());
+    LogToAt(DBLog, Info, "Looking for extension at %s", LOG_SD(with_extension));
     libHandle = cbl_dlopen(with_extension.c_str());
     if ( libHandle ) { LogToAt(DBLog, Info, "\t...Found!"); }
 
@@ -93,7 +93,7 @@ static HMODULE try_open_lib(const string& extensionPath) {
 bool litecore::extension::check_extension_version(const string& extensionPath, int expectedVersion) {
     HMODULE libHandle = try_open_lib(extensionPath.c_str());
     if ( !libHandle ) {
-        LogToAt(DBLog, Error, "Unable to open extension at %s to check version", extensionPath.c_str());
+        LogToAt(DBLog, Error, "Unable to open extension at %s to check version", LOG_SD(extensionPath));
         return false;
     }
 
@@ -102,7 +102,7 @@ bool litecore::extension::check_extension_version(const string& extensionPath, i
 
     string extensionName = name_from_path(extensionPath);
     if ( extensionName.empty() ) {
-        LogToAt(DBLog, Error, "Invalid path specified (no slash): %s", extensionPath.c_str());
+        LogToAt(DBLog, Error, "Invalid path specified (no slash): %s", LOG_SD(extensionPath));
         return false;
     }
 

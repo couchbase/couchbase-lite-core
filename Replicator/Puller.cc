@@ -59,7 +59,7 @@ namespace litecore::repl {
         _lastSequence = sinceSequence;
         _missingSequences.clear(sinceSequence);
         alloc_slice sinceStr = _lastSequence.toJSON();
-        logInfo("Starting pull from remote seq '%.*s'", SPLAT(sinceStr));
+        logInfo("Starting pull from remote seq '%" LOG_FMT_DOTS "'", LOG_MD(SPLAT(sinceStr)));
 
         Signpost::begin(Signpost::blipSent);
         MessageBuilder msg("subChanges"_sl);
@@ -150,8 +150,8 @@ namespace litecore::repl {
                  && _unfinishedIncomingRevoked < _maxIncomingRevs ) {
                 startRevoked(rev);
             } else {
-                logDebug("Delaying handling revocation for '%.*s' [%zu waiting]", SPLAT(rev->docID),
-                         _waitingRevoked.size() + 1);
+                logDebug("Delaying handling revocation for '%" LOG_FMT_DOTS "' [%zu waiting]",
+                         LOG_UD(SPLAT(rev->docID)), _waitingRevoked.size() + 1);
                 if ( _waitingRevoked.empty() ) { logVerbose("Back pressure started for revocations"); }
                 _waitingRevoked.push_back(std::move(rev));
             }
@@ -163,8 +163,8 @@ namespace litecore::repl {
         if ( _activeIncomingRevs < tuning::kMaxActiveIncomingRevs && _unfinishedIncomingRevs < _maxIncomingRevs ) {
             startIncomingRev(msg);
         } else {
-            logDebug("Delaying handling 'rev' message for '%.*s' [%zu waiting]", SPLAT(msg->property("id"_sl)),
-                     _waitingRevMessages.size() + 1);
+            logDebug("Delaying handling 'rev' message for '%" LOG_FMT_DOTS "' [%zu waiting]",
+                     LOG_UD(SPLAT(msg->property("id"_sl))), _waitingRevMessages.size() + 1);
             if ( _waitingRevMessages.empty() ) {
                 Signpost::begin(Signpost::revsBackPressure);
                 logVerbose("Back pressure started for changes messages");
@@ -341,7 +341,7 @@ namespace litecore::repl {
         auto since = _missingSequences.since();
         if ( since != _lastSequence ) {
             _lastSequence = since;
-            logVerbose("Checkpoint now at '%s'", _lastSequence.toJSONString().c_str());
+            logVerbose("Checkpoint now at '%s'", LOG_MD(_lastSequence.toJSONString()));
             if ( auto replicator = replicatorIfAny(); replicator )
                 replicator->checkpointer(collectionIndex()).setRemoteMinSequence(_lastSequence);
         }

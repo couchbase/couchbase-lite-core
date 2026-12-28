@@ -180,8 +180,8 @@ namespace litecore::blip {
         _write("inflate", input, output, mode);
         if ( kZlibRawDeflate ) addToChecksum({outStart, output.next()});
 
-        logDebug("    decompressed %ld bytes: %.*s", (long)((uint8_t*)output.next() - outStart),
-                 (int)((uint8_t*)output.next() - outStart), outStart);
+        logDebug("    decompressed %ld bytes: %" LOG_FMT_DOTS, (long)((uint8_t*)output.next() - outStart),
+                 LOG_UD((int)((uint8_t*)output.next() - outStart), outStart));
     }
 
 }  // namespace litecore::blip

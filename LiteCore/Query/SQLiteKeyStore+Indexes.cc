@@ -85,7 +85,7 @@ namespace litecore {
             if ( transaction ) transaction->commit();
             double time = st.elapsed();
             QueryLog.log((time < 10.0 ? LogLevel::Info : LogLevel::Warning), "Created index '%s' in %.3f sec",
-                         spec.name.c_str(), time);
+                         LOG_MD(spec.name), time);
         }
         return created;
     }

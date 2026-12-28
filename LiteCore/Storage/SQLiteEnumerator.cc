@@ -28,7 +28,7 @@ namespace litecore {
     class SQLiteEnumerator final : public RecordEnumerator::Impl {
       public:
         SQLiteEnumerator(SQLite::Statement* stmt, ContentOption content) : _stmt(stmt), _content(content) {
-            LogTo(SQL, "Enumerator: %s", _stmt->getQuery().c_str());
+            LogTo(SQL, "Enumerator: %s", LOG_MD(_stmt->getQuery()));
         }
 
         bool next() override { return _stmt->executeStep(); }
@@ -92,7 +92,7 @@ namespace litecore {
 
         auto sqlStr = sql.str();
         auto stmt   = new SQLite::Statement(db(), sqlStr);  // TODO: Cache a statement
-        LogTo(SQL, "%s", sqlStr.c_str());
+        LogTo(SQL, "%s", LOG_MD(sqlStr));
         if ( QueryLog.willLog(LogLevel::Debug) ) {
             // https://www.sqlite.org/eqp.html
             SQLite::Statement x(db(), "EXPLAIN QUERY PLAN " + sqlStr);
@@ -101,7 +101,7 @@ namespace litecore {
                 for ( int i = 0; i < 3; ++i ) sql << x.getColumn(i).getInt() << "|";
                 sql << " " << x.getColumn(3).getText();
             }
-            LogDebug(QueryLog, "%s", sql.str().c_str());
+            LogDebug(QueryLog, "%s", LOG_MD(sql.str()));
         }
 
 

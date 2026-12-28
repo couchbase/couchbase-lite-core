@@ -145,7 +145,7 @@ namespace litecore {
         if ( _shared ) _shared->removeDataFile(this);
     }
 
-    string DataFile::loggingIdentifier() const { return _path.path(); }
+    string DataFile::loggingIdentifier() const { return logTag(kLogTagSystemData, _path.path()); }
 
     uint64_t DataFile::fileSize() { return filePath().dataSize(); }
 
@@ -238,7 +238,7 @@ namespace litecore {
 
                 if ( n++ == 0 )
                     LogTo(DBLog, "Waiting for %ld other connection(s) to close before deleting %s", otherConnections,
-                          shared->path.c_str());
+                          LOG_SD(shared->path));
                 if ( st.elapsed() > kOtherDBCloseTimeoutSecs ) {
                     ostringstream ss;
                     ss << "Can't delete db file while other connections are open. The open connections are tagged ";
@@ -290,7 +290,7 @@ namespace litecore {
     }
 
     KeyStore& DataFile::addKeyStore(const string& name, KeyStore::Capabilities options) {
-        logDebug("open KVS '%s'", name.c_str());
+        logDebug("open KVS '%s'", LOG_MD(name));
         checkOpen();
         Assert(!(options.sequences && !_options.keyStores.sequences),
                "KeyStore can't have sequences if Database doesn't");
@@ -300,7 +300,7 @@ namespace litecore {
     }
 
     void DataFile::closeKeyStore(const string& name) {
-        logDebug("close KVS '%s'", name.c_str());
+        logDebug("close KVS '%s'", LOG_MD(name));
         auto i = _keyStores.find(name);
         if ( i != _keyStores.end() ) {
             // Never remove a KeyStore from _keyStores: there may be objects pointing to it

@@ -192,7 +192,7 @@ unsigned C4BlobStore::deleteAllExcept(const unordered_set<C4BlobKey>& inUse) {
                 path.del();
             }
         } else {
-            Warn("Skipping unknown file '%s' in Attachments directory", filename.c_str());
+            Warn("Skipping unknown file '%s' in Attachments directory", LOG_SD(filename));
         }
     });
     return numDeleted;
@@ -209,7 +209,7 @@ void C4BlobStore::copyBlobsTo(C4BlobStore& toStore) {
             while ( (bytesRead = src->read(buffer, sizeof(buffer))) > 0 ) { dst->write(slice(buffer, bytesRead)); }
             toStore.install(dst.get(), &*key);
         } else {
-            Warn("Skipping unknown file '%s' in Attachments directory", filename.c_str());
+            Warn("Skipping unknown file '%s' in Attachments directory", LOG_SD(filename));
         }
     });
 }

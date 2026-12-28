@@ -23,6 +23,7 @@
 #include "Error.hh"
 #include "FilePath.hh"
 #include "HybridClock.hh"
+#include "Logging.hh"
 #include "SecureRandomize.hh"
 #include "StringUtil.hh"
 #include "Stopwatch.hh"
@@ -1652,3 +1653,41 @@ N_WAY_TEST_CASE_METHOD(C4DatabaseTest, "Re-open database with an index", "[Datab
     REQUIRE(c4coll_deleteIndex(darthColl, "byAnswer"_sl, ERROR_INFO()));
     REQUIRE(c4coll_deleteIndex(darthColl, "byResult"_sl, ERROR_INFO()));
 }
+
+#ifdef COUCHBASE_ENTERPRISE
+TEST_CASE("Log tagging in LiteCore code compiled into the tests", "[Log][C]") {
+    // C4Tests compiles some LiteCore sources itself, such as Error.cc and FilePath.cc, and uses
+    // Logging_Stub.cc instead of Logging.cc. Their values are tagged by the switch in the library.
+    C4LogTagFlags savedFlags = c4log_getTaggingFlags();
+    bool          savedWarn  = c4log_getWarnOnErrors();
+
+    c4log_setTagging(kC4LogTagUserData);
+    CHECK(strcmp(LOG_UD("doc1"), "<ud>doc1</ud>") == 0);
+    CHECK(strcmp(LOG_SD("host"), "host") == 0);
+    c4log_setTagging(kC4LogTagSystemData);
+    CHECK(strcmp(LOG_UD("doc1"), "doc1") == 0);
+    CHECK(strcmp(LOG_SD("host"), "<sd>host</sd>") == 0);
+
+    // A warning logged by the tests' own copy of Error.cc, as it throws:
+    c4log_setTagging(kC4LogTagUserData);
+    c4log_warnOnErrors(true);
+    string              warning;
+    C4LogObserverConfig config{kC4LogError, nullptr, 0,
+                               [](const C4LogEntry* entry, void* context) {
+                                   string msg(slice(entry->message));
+                                   if ( msg.find("LiteCore throwing") != string::npos ) *(string*)context = msg;
+                               },
+                               &warning};
+    C4LogObserver*      observer = c4log_newObserver(config, nullptr);
+    try {
+        litecore::error::_throw(litecore::error::InvalidParameter, "bad doc %s", "doc1");
+    } catch ( const litecore::error& ) {}
+    c4log_removeObserver(observer);
+    c4logobserver_release(observer);
+    c4log_warnOnErrors(savedWarn);
+    c4log_setTagging(savedFlags);
+
+    INFO("warning = " << warning);
+    CHECK(warning.find(": <ud>bad doc doc1</ud>") != string::npos);
+}
+#endif
