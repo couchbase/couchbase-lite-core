@@ -128,7 +128,7 @@ namespace litecore {
             // Existing index is different, so delete it first:
             deleteIndex(*existingSpec);
         }
-        LogTo(QueryLog, "Creating %s index: %s", spec.typeName(), LOG_MD(indexSQL));
+        LogTo(QueryLog, "Creating %s index: %s", spec.typeName(), LOG_UD(indexSQL));
         exec(indexSQL);
         registerIndex(spec, keyStore->name(), indexTableName);
         return true;

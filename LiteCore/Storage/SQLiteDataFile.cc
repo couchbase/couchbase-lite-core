@@ -711,7 +711,7 @@ namespace litecore {
     void SQLiteDataFile::endReadOnlyTransaction() { _exec("RELEASE SAVEPOINT roTransaction"); }
 
     int SQLiteDataFile::_exec(const string& sql) {
-        LogTo(SQL, "%s", LOG_MD(sql));
+        LogTo(SQL, "%s", LOG_UD(sql));
         try {
             return _sqlDb->exec(sql);
         } catch ( const SQLite::Exception& x ) {

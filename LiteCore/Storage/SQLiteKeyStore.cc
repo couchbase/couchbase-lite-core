@@ -513,7 +513,7 @@ namespace litecore {
         string sql = CONCAT("CREATE TRIGGER \"" << triggerName << "::" << triggerSuffix << "\" " << operation << " ON "
                                                 << (parentTable.empty() ? quotedTableName() : parentTable) << " "
                                                 << when << ' ' << " BEGIN " << statements << "; END");
-        LogTo(QueryLog, "    ...for index: %s", LOG_MD(sql));
+        LogTo(QueryLog, "    ...for index: %s", LOG_UD(sql));
         db().exec(sql);
     }
 

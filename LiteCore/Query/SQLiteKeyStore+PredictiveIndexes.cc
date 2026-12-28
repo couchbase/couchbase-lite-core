@@ -90,7 +90,7 @@ namespace litecore {
                                         << " (docid, body) "
                                            "SELECT rowid, "
                                         << predictExpr << "FROM " << q_kvTableName << " as _doc WHERE (flags & 1) = 0");
-            LogTo(QueryLog, "Populating predictive index table: %s", LOG_MD(sql));
+            LogTo(QueryLog, "Populating predictive index table: %s", LOG_UD(sql));
             db().exec(sql);
 
             // Set up triggers to keep the index-table up to date
