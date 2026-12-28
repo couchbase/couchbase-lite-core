@@ -62,9 +62,9 @@ namespace litecore {
                                                << "fileMaxSize=" << _options.maxSize << ","
                                                << "fileMaxCount=" << _options.maxCount);
 
-            string initialMessage = _options.initialMessage.starts_with(kLiteCoreInitialMessagePrefix)
-                                            ? _options.initialMessage
-                                            : logTag(kLogTagSystemData, _options.initialMessage);
+            string initialMessage = _options.initialMessageIsProvided
+                                            ? logTag(kLogTagSystemData, _options.initialMessage)
+                                            : _options.initialMessage;
 
             if ( _options.isPlaintext ) {
                 LogDecoder::writeTimestamp(LogDecoder::now(), _fileOut, true);
