@@ -305,7 +305,15 @@ namespace litecore::repl {
         constexpr static slice kErrorIndexOutOfRange       = "the collection property is out of range."_sl;
 
         slice err = nullslice;
-        if ( collIn == kNotCollectionIndex ) { err = kErrorIndexInappropriateUse; }
+        if ( _options->collectionAware() ) {
+            if ( collIn == kNotCollectionIndex ) { err = kErrorIndexInappropriateUse; }
+        } else {
+            if ( collIn != kNotCollectionIndex ) {
+                err = kErrorIndexInappropriateUse;
+            } else {
+                collIn = 0;
+            }
+        }
 
         if ( !err && collIn >= _options->workingCollectionCount() ) { err = kErrorIndexOutOfRange; }
 

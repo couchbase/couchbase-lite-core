@@ -249,6 +249,8 @@ namespace litecore::repl {
 
         using ReplicatedRevBatcher = actor::ActorBatcher<Replicator, ReplicatedRev>;
 
+        void setMsgHandlerFor3_0_Client(Retained<blip::MessageIn>);
+
         Delegate*               _delegate;         // Delegate whom I report progress/errors to
         blip::Connection::State _connectionState;  // Current BLIP connection state
 
@@ -261,6 +263,7 @@ namespace litecore::repl {
         vector<SubReplicator> _subRepls;
         bool                  _getCollectionsRequested{};  // True while "getCollections" request pending
         alloc_slice           _remoteURL;
+        std::atomic<bool>     _setMsgHandlerFor3_0_ClientDone{false};
         Retained<WeakHolder<blip::ConnectionDelegate>> _weakConnectionDelegateThis;
         std::atomic<bool>                              _hasCorrelationID{false};
         alloc_slice                                    _correlationID{};
